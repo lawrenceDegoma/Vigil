@@ -18,23 +18,33 @@
 </header>
 <main>
   <h1>Vigil Alerts: how consent (opt-in) is collected</h1>
-  <p><strong>Opt-in type: verbal, in person.</strong> Vigil Alerts has a few recipients: the operator, Lawrence Alfred Garcia Degoma, and members of their own household (no more than 5). There is no public sign-up, web form or keyword, and numbers are never obtained from lists or third parties.</p>
+  <p><strong>Opt-in type: verbal, in person.</strong> Vigil Alerts is operated by Lawrence Alfred Garcia Degoma (sole proprietor), Glendale, CA, United States. Recipients are the operator and members of their own household (no more than 5 people). There is no public sign-up, web form, checkbox or keyword, and numbers are never obtained from lists or third parties. Messages are alerts only, never marketing.</p>
+  <p>Before agreeing, each person is told where to find the <a href="terms.html">SMS Terms and Conditions</a> and the <a href="privacy.html">Privacy Policy</a>.</p>
+
+  <h2>Verbal consent script</h2>
+  <p>The operator says this, in person, to each person before adding their number:</p>
+  <div class="card script">
+    <p><strong>Operator:</strong> "Vigil Alerts is our home pet-monitoring system. May I add your mobile number to Vigil Alerts? You'd get a text when the camera sees possible seizure-like movement or possible vomiting in our dog, and up to two reminder texts if nobody responds to an urgent alert. Nothing else, and never marketing. Message frequency varies, usually 0 to 10 texts a month. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help. The terms and privacy policy are at lawrencedegoma.github.io/Vigil. Would you like to receive these texts?"</p>
+    <p><strong>Recipient:</strong> "Yes, please."</p>
+    <p><strong>Operator:</strong> "Great! You'll get a text from Vigil Alerts shortly to confirm your enrollment."</p>
+    <p><strong>Confirmation text, sent automatically when the number is added:</strong><br>
+    "Vigil Alerts: you're signed up for pet-monitor alerts from your household. Msg freq varies. Msg &amp; data rates may apply. Reply STOP to opt out, HELP for help."</p>
+  </div>
+  <p>A picture of this script: <a href="opt-in-script.png">opt-in-script.png</a>.</p>
 
   <h2>Process</h2>
   <ol>
-    <li><strong>Ask in person.</strong> Before adding anyone, the operator explains the program using the script below and asks whether the person wants to receive alerts.</li>
-    <li><strong>Agreement.</strong> The person's number is added only if they clearly say yes.</li>
-    <li><strong>Record.</strong> The operator enters the number in the private Vigil admin console, which time-stamps the entry. Adding a number is restricted to the household administrator and is written to an audit log.</li>
-    <li><strong>Ongoing control.</strong> Recipients can reply <strong>STOP</strong> at any time to opt out (handled automatically, with a single confirmation), <strong>START</strong> to opt back in, or <strong>HELP</strong> for help.</li>
+    <li><strong>Ask in person.</strong> The operator reads the script above.</li>
+    <li><strong>Agreement.</strong> The number is added only if the person clearly says yes. If they say no, nothing is added.</li>
+    <li><strong>Record.</strong> The operator enters the number in the private Vigil admin console, which time-stamps the entry. Only the household administrator can add numbers, and every change is written to an audit log.</li>
+    <li><strong>Confirmation.</strong> Adding the number automatically sends the confirmation text above to that number only.</li>
+    <li><strong>Ongoing control.</strong> Recipients can reply <strong>STOP</strong> at any time to opt out (one confirmation, then no further messages), <strong>START</strong> to opt back in, or <strong>HELP</strong> for help.</li>
   </ol>
 
-  <h2>Consent script (read to each recipient)</h2>
-  <blockquote>"I'd like to add your mobile number to Vigil Alerts, our home pet-monitoring system. You'd get a text if the camera sees possible seizure-like movement or possible vomiting in our pet, up to two reminders if nobody responds, and nothing else: no marketing. It's usually 0 to 10 texts a month. Message and data rates may apply. You can reply STOP at any time to stop them, or HELP for help. The terms and privacy policy are at lawrencedegoma.github.io/Vigil. Do you agree to receive these texts?"</blockquote>
-
   <h2>Sample messages</h2>
-  <blockquote>Vigil URGENT: possible seizure-like movement seen for [pet name] at 9:41 PM (Living room). Please check now.</blockquote>
-  <blockquote>Vigil reminder 1/2: possible seizure-like movement for [pet name] at 9:41 PM has not been acknowledged.</blockquote>
-  <blockquote>Vigil: possible vomiting seen for [pet name] at 9:41 PM (Living room).</blockquote>
+  <blockquote>Vigil URGENT: possible seizure-like movement seen for your dog at 9:41 PM (Living room). Please check now.</blockquote>
+  <blockquote>Vigil reminder 1/2: possible seizure-like movement for your dog at 9:41 PM has not been acknowledged.</blockquote>
+  <blockquote>Vigil: possible vomiting seen for your dog at 9:41 PM (Living room).</blockquote>
   <blockquote>Vigil: Living room is OFFLINE. No heartbeat since 9:30 PM. Monitoring and alerts may not be working.</blockquote>
 
   <h2>Related</h2>
@@ -42,10 +52,10 @@
     <li><a href="terms.html">SMS Terms and Conditions</a></li>
     <li><a href="privacy.html">Privacy Policy</a></li>
   </ul>
-  <p class="muted">Last updated: 2026-11-22.</p>
+  <p class="muted">Last updated: 2026-11-26.</p>
 </main>
 <footer>
-  <p>Vigil Alerts · operated by Lawrence Alfred Garcia Degoma · <a href="mailto:vigilalerts.contact@gmail.com">vigilalerts.contact@gmail.com</a></p>
+  <p>Vigil Alerts · operated by Lawrence Alfred Garcia Degoma · Glendale, CA, United States · <a href="mailto:vigilalerts.contact@gmail.com">vigilalerts.contact@gmail.com</a></p>
 </footer>
 </body>
 </html>
