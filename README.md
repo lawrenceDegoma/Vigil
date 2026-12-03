@@ -1,82 +1,63 @@
 # Vigil
 
-**Vigil** is a local-first, privacy-preserving camera monitor that watches for possible seizure-like movement (and, experimentally, possible vomiting) and alerts a family. The first deployment watches a dog using a Raspberry Pi and camera; the core is subject-agnostic so it can later serve other cases, such as checking that an elderly relative hasn't collapsed.
+Vigil is an experimental, local-first camera monitor that watches a dog for **possible seizure-like movement**. A Raspberry Pi 3 B+ analyzes video from an Arducam Camera Module 3 and saves a short clip when sustained rhythmic movement triggers an incident. A separate detector logs **possible vomiting** for evaluation. The two detectors work independently.
 
-> ⚠️ **Experimental monitoring aid, not a medical device.** Vigil can miss events and can raise false alarms. Its scores are uncalibrated engineering signals, not diagnoses. Keep a veterinarian- or clinician-approved response plan and human supervision.
+<img src="public/Vigil.webp" alt="The Vigil monitoring unit with its Raspberry Pi and camera" width="560">
 
-## Status
-| Phase | Scope | State |
-|---|---|---|
-| 0 | Foundation: layout, contracts, config, interfaces | ✅ done |
-| 1 | Offline detection prototype (Mac) | ✅ done (synthetic-validated only) |
-| 2 | Raspberry Pi camera integration + benchmark | 🚧 software done; hardware benchmark pending |
-| 3 | Supabase backend + SMS notifications | planned |
-| 4 | Web dashboard | planned |
-| 5 | Reliability, security, validation | planned |
+Vigil can miss episodes and raise false alarms. It has no medical validation. Use it alongside human supervision and a veterinarian-approved response plan.
 
-## Repository
-```
-config/              example configuration (TOML, no secrets)
-docs/                design spec, decision log, detection notes
-packages/contracts/  versioned JSON Schemas for device↔cloud messages
-services/edge/       Python edge service (capture, analysis, incidents, clips, health)
-deploy/pi/           Raspberry Pi installer, systemd unit, journald limits
-supabase/            Phase 3 backend: migrations, RLS, Edge Functions, tests
-apps/web/            React dashboard (Phase 4)
-```
+## Project status
 
-## Development setup (macOS, Apple Silicon)
-Requirements: [uv](https://docs.astral.sh/uv/) (`brew install uv`). uv installs Python 3.11 if needed. No camera or Pi is required.
+The latest deployment notes are dated November 30, 2026.
 
-```bash
-make setup   # create services/edge/.venv with dev + plot dependencies
-make check   # ruff lint/format, mypy --strict, pytest (≈40 s)
-make demo    # synthetic "day" → analysis with plot + overlay → synthetic evaluation
-```
+| Phase | Progress |
+| --- | --- |
+| 0–1 · Foundation and offline detection | Complete. The analyzer, incident rules, and replay tools run locally. Synthetic scenarios provide a regression baseline. |
+| 2 · Raspberry Pi integration | The deployed unit passed its camera benchmark and 24-hour soak. Over 61 hours it sustained at least 14.94 fps with zero dropped frames or service restarts. It reached 67.7 °C and soft-throttled. Improved airflow and the hardware fault checklist are still pending. |
+| 3 · Backend and notifications | The Pi syncs incidents and health reports to hosted Supabase. Event clip upload, authorized viewing, family notification fan-out, reminders, and admin-only offline notices are implemented. SMS uses a mock provider. Twilio toll-free verification was resubmitted November 30. Live texts require verification and owner approval. |
+| 4 · Family dashboard | Planned. The public [Vigil Alerts site](https://lawrencedegoma.github.io/Vigil/) explains SMS enrollment and privacy. The private React dashboard for incident review is still to come. |
+| 5 · Validation and pilot | Planned. The unattended pilot awaits further false-alert evaluation, fault testing, and owner review. |
 
-Secrets: copy `.env.example` to `.env` for local values. Never commit `.env`, footage, or phone numbers. `data/` and `runs/` are gitignored.
+The deployed rule requires 25 seconds of sustained movement. On replay it flagged the one recorded episode after 25.4 seconds. In about 56 hours of observation with that rule, a long scratching bout also triggered an urgent incident. Shorter episodes can be missed, and a single recorded episode cannot establish detection accuracy. The possible-vomiting detector runs in shadow mode on the Pi, logging detections with both alerts and shadow clip recording disabled. [Detection results and limitations](docs/DETECTION.md) · [Pi benchmarks and soak logs](docs/benchmarks/README.md)
 
-## Using the offline analyzer
-The `vigil` CLI runs from the repo root via `uv run --project services/edge vigil …` (or `make analyze`).
+## What leaves the Pi
+
+Continuous footage stays on the device. A rolling buffer captures the lead-in to an incident, and local detection continues during network outages. The Pi queues incident events for delivery when connectivity returns.
+
+With clip upload enabled, only clips from alerted incidents go to private Supabase Storage. The backend checks household membership before issuing a five-minute viewing link. Only administrators can request a download link or preserve a clip beyond normal retention. [Backend and clip access](supabase/README.md)
+
+## Run locally
+
+From the repository root, use `uv` and Make to try the detector on synthetic input. On macOS, install `uv` with `brew install uv`.
 
 ```bash
-# Analyze a video; writes runs/<name>-<timestamp>/{summary.json,events.jsonl,windows.csv,timeline.png,overlay.mp4}
+make setup     # Install Python 3.11 and the edge development dependencies
+make check     # Run Ruff, strict mypy, and pytest
+make demo      # Generate a synthetic scenario, analyze it, and run evaluation
+```
+
+Replay a local recording, run the synthetic evaluation, or simulate the long-running service with these commands.
+
+```bash
 make analyze VIDEO=data/private/clip.mp4 ARGS="--plot --overlay"
-
-# Handheld phone footage needs camera stabilization
 make analyze VIDEO=data/private/phone.mov ARGS="-c config/handheld.toml --plot --overlay"
-
-# Synthetic scenarios (no footage needed)
-uv run --project services/edge vigil synth --list
-uv run --project services/edge vigil analyze synthetic:convulsion --plot
-
-# Tune any threshold from the command line
-uv run --project services/edge vigil analyze clip.mp4 --set detectors.convulsion.onset_seconds=12
-
-# Event-level metrics on labeled footage (<video>.labels.json next to each video)
-uv run --project services/edge vigil evaluate data/private/
-uv run --project services/edge vigil evaluate --synthetic
+make evaluate  # Run the synthetic regression scenarios
+make simulate  # Run the service on looping synthetic input until Ctrl-C
 ```
 
-`summary.json` records the `rule_version` (rule set + hash of every detection setting), the incidents, shadow detections, per-stage timing, and the effective config. Outputs contain numeric features only, except `overlay.mp4`, which is footage and stays local.
+The analyzer writes a summary, event log, and window scores under `runs/`. The optional overlay contains the original footage. Keep recordings, overlays, phone numbers, and credentials private. The repository ignores `data/`, `runs/`, and `.env`.
 
-## Running the service
-`vigil run` is the long-running monitor: capture → analysis → incidents → event clips (with a pre-event buffer) → durable outbox, plus heartbeats, retention, and maintenance mode. On the Pi it runs under systemd with the camera (see [docs/PI_SETUP.md](docs/PI_SETUP.md)); on the Mac it can be simulated:
+The local backend checks require npm and a running Docker engine.
 
 ```bash
-make simulate                      # looping synthetic day, real time, data in data/edge-sim
-uv run --project services/edge vigil run --source opencv:0 --data-dir data/edge-webcam   # Mac webcam
-uv run --project services/edge vigil health --data-dir data/edge-sim
-uv run --project services/edge vigil clips list --data-dir data/edge-sim
-uv run --project services/edge vigil maintenance on --data-dir data/edge-sim
-make bench                         # analysis benchmark on this machine
+make backend-setup   # Install pinned tools and start local Supabase
+make backend-check   # Check Edge Functions and run Deno and database tests
+make sms-dry-run     # Exercise alerts, reminders, and clip delivery with mock SMS
 ```
-
-See [docs/DETECTION.md](docs/DETECTION.md) for how detection works, current synthetic results, known limitations, and how to analyze and label real recordings.
 
 ## Documentation
-- [docs/DESIGN.md](docs/DESIGN.md): requirements and architecture
-- [docs/DECISIONS.md](docs/DECISIONS.md): architecture decision records
-- [docs/DETECTION.md](docs/DETECTION.md): detection approach, results, limitations
-- [docs/PI_SETUP.md](docs/PI_SETUP.md): Raspberry Pi install, benchmark, soak and fault tests
-- [CLAUDE.md](CLAUDE.md): engineering rules and conventions
+
+- [Design specification](docs/DESIGN.md) and [decision log](docs/DECISIONS.md) cover the architecture, privacy boundaries, and detector settings.
+- [Detection notes](docs/DETECTION.md) explain the motion rules, false alerts, and how to label and replay footage.
+- [Raspberry Pi setup](docs/PI_SETUP.md) covers installation, service operation, and fault checks. [Benchmark results](docs/benchmarks/README.md) record measurements from the deployed unit.
+- [Supabase backend](supabase/README.md) documents device ingestion, clip permissions, and notification dispatch.
