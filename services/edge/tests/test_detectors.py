@@ -71,23 +71,26 @@ def test_build_detectors_defaults() -> None:
 
 
 def test_clear_slow_rhythm_is_evidence_against_convulsion() -> None:
-    """A person exercising (~1.5 Hz, very regular) must not look like paddling (~3 Hz)."""
+    """Slow, regular exercise must not look like paddling; paddling that slows down must."""
     det = ConvulsionDetector(ConvulsionConfig())
     base = replace(CONVULSING_WINDOW, periodicity=0.5)
     paddling = replace(base, dominant_hz=3.2)
-    pushups = replace(base, dominant_hz=1.5)
-    irregular_slow = replace(base, dominant_hz=1.5, periodicity=0.15)  # no clear rhythm
+    slowing = replace(base, dominant_hz=1.2)  # seen in a real seizure (ADR-025)
+    pushups = replace(base, dominant_hz=0.8)
+    irregular_slow = replace(base, dominant_hz=0.8, periodicity=0.15)  # no clear rhythm
     assert "slow_rhythm" not in det.score(paddling)[1]
+    assert "slow_rhythm" not in det.score(slowing)[1]
     assert "slow_rhythm" in det.score(pushups)[1]
     assert "slow_rhythm" not in det.score(irregular_slow)[1]  # tonic/irregular phases kept
     off = ConvulsionDetector(ConvulsionConfig(slow_rhythm_hz=0.0))
     assert "slow_rhythm" not in off.score(pushups)[1]
 
 
-def test_multi_limb_spread_marks_strong_windows() -> None:
+def test_uneven_motion_is_strong_and_steady_motion_is_not() -> None:
+    """Scratching is almost mechanical; the recorded seizures are not (ADR-025)."""
     det = ConvulsionDetector(ConvulsionConfig())
-    one_leg = replace(CONVULSING_WINDOW, rhythmic_extent=0.05, region_area=0.04)  # spread 0.25
-    four_legs = replace(CONVULSING_WINDOW, rhythmic_extent=0.2, region_area=0.04)  # spread 1.0
-    assert det.evaluate(one_leg).strong is False
-    assert det.evaluate(four_legs).strong is True
-    assert det.weak_onset_seconds == 25.0 and det.onset_seconds == 25.0  # ADR-023
+    scratching = det.evaluate(replace(CONVULSING_WINDOW, periodicity=0.9))
+    seizure = det.evaluate(replace(CONVULSING_WINDOW, periodicity=0.45))
+    assert scratching.active and not scratching.strong  # delayed, never ignored
+    assert seizure.active and seizure.strong
+    assert det.onset_seconds == 15.0 and det.weak_onset_seconds == 40.0

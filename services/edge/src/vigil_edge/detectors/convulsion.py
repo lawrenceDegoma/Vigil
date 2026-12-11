@@ -9,7 +9,8 @@ rhythm_term = rhythm_floor + (1 - rhythm_floor) × rhythm. Rhythm raises the
 score but is not strictly required, because tonic or irregular clonic phases
 may not be cleanly periodic. Sustained duration is enforced downstream by the
 incident state machine (``onset_seconds``), which is what separates brief
-scratching or shaking-off from a sustained episode.
+scratching or shaking-off from a sustained episode. Steady, almost mechanical
+motion (like scratching) must last longer than uneven motion (ADR-025).
 
 These rules are hypotheses to be evaluated on labeled footage; they are not
 medically validated.
@@ -31,8 +32,8 @@ class ConvulsionDetector(Detector):
     def __init__(self, cfg: ConvulsionConfig) -> None:
         super().__init__(cfg.mode, cfg.threshold, cfg.onset_seconds, cfg.min_active_ratio)
         self.cfg = cfg
-        self.weak_onset_seconds = cfg.single_region_onset_seconds
-        self.strong_min_share = cfg.multi_region_min_share
+        self.weak_onset_seconds = cfg.steady_onset_seconds
+        self.strong_min_share = cfg.uneven_min_share
 
     @staticmethod
     def spread(w: WindowFeatures) -> float:
@@ -40,7 +41,8 @@ class ConvulsionDetector(Detector):
         return w.rhythmic_extent / math.sqrt(w.region_area) if w.region_area > 0 else 0.0
 
     def strong(self, window: WindowFeatures, components: dict[str, float]) -> bool:
-        return components.get("spread", 0.0) >= self.cfg.multi_region_extent
+        """Uneven motion: both recorded seizures; scratching is steady (DETECTION §5.11)."""
+        return window.periodicity < self.cfg.steady_rhythm
 
     def score(self, w: WindowFeatures) -> tuple[float, tuple[str, ...], dict[str, float]]:
         c = self.cfg

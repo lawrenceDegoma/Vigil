@@ -126,8 +126,8 @@ class DetectionResult:
     # estimate when the signal began within the first active window.
     coverage: float = 1.0
     components: dict[str, float] = field(default_factory=dict)
-    # Strong evidence for this signal in this window (e.g. rhythm spread over several
-    # limbs). Candidates with enough strong windows confirm after ``onset_seconds``;
+    # Strong evidence for this signal in this window (e.g. uneven motion for a
+    # convulsion, ADR-025). Candidates with enough strong windows confirm after ``onset_seconds``;
     # others need the detector's longer ``weak_onset_seconds`` (incidents.py).
     strong: bool = True
 
@@ -185,6 +185,21 @@ class ShadowDetection:
     detector: str
     signal_type: SignalType
     started_at: float
+    peak_score: float
+
+
+@dataclass(frozen=True, slots=True)
+class HeldDetection:
+    """A candidate that reached ``onset_seconds`` but looks weak, so it must last longer.
+
+    Recorded so that a wrongly delayed alert can be noticed afterwards (ADR-025).
+    """
+
+    at: float
+    detector: str
+    signal_type: SignalType
+    started_at: float
+    strong_share: float  # share of its active windows that were strong evidence
     peak_score: float
 
 

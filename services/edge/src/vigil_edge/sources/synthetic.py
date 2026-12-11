@@ -190,22 +190,37 @@ class SyntheticSource(FrameSource):
         if b == "convulsion":
             hz = float(p.get("hz", 3.0))
             amp = float(p.get("amp", 0.012))
-            fm = 0.4 * _sin(0.15, lt)  # slow frequency wander
             jitter = rng.normal(0, amp * 0.25, 2)
-            legs = tuple(0.8 * _sin(hz, lt, i * math.pi / 2 + fm) for i in range(4))
+            # The recorded seizures are uneven (periodicity about 0.35-0.45, DETECTION
+            # §5.11): limbs drift in and out of step and vary in vigour. "steady" keeps
+            # an unrealistically regular one, to track how long it takes to alert.
+            uneven = 0.0 if p.get("steady") else 1.0
+
+            def beat(phase: float, limb: float = 0.0) -> float:
+                wander = 0.4 * _sin(0.15, lt) + uneven * (
+                    1.5 * _sin(0.31, lt, limb)
+                    + 1.0 * _sin(0.67, lt, 2.1 * limb + 1.0)
+                    + 0.5 * _sin(1.23, lt, 3.7 * limb + 2.0)
+                )
+                vigour = 1.0 - uneven * 0.4 * (1.0 + _sin(0.43, lt, 1.7 * limb)) / 2.0
+                return vigour * _sin(hz, lt, phase + wander)
+
+            legs = tuple(0.8 * beat(i * math.pi / 2, uneven * (i + 1)) for i in range(4))
             return _Pose(
-                at[0] + amp * _sin(hz, lt, fm) + jitter[0],
-                at[1] + 0.6 * amp * _sin(hz * 1.07, lt, 1.0) + jitter[1],
-                angle=5.0 * _sin(hz, lt, 1.0 + fm),
+                at[0] + amp * beat(0.0) + jitter[0],
+                at[1] + 0.6 * amp * beat(1.0, uneven * 5.0) + jitter[1],
+                angle=5.0 * beat(1.0, uneven * 6.0),
                 legs=legs,  # type: ignore[arg-type]
-                head_dy=0.01 * _sin(hz, lt, 2.0),
+                head_dy=0.01 * beat(2.0, uneven * 7.0),
                 facing=p.get("facing", 1),
             )
         if b == "scratch":
             hz = float(p.get("hz", 5.0))
+            rock = float(p.get("rock", 0.002))  # how much the body shakes with the leg
             return _Pose(
-                at[0] + 0.002 * _sin(hz, lt),
+                at[0] + rock * _sin(hz, lt),
                 at[1],
+                angle=500.0 * (rock - 0.002) * _sin(hz, lt, 0.5),
                 legs=(0.0, 0.0, 0.0, 0.9 * _sin(hz, lt)),
                 head_dy=0.004 * _sin(hz, lt),
                 facing=p.get("facing", 1),
@@ -478,6 +493,44 @@ def _preset_mixed() -> Scenario:
     )
 
 
+def _preset_long_scratch() -> Scenario:
+    return Scenario(
+        "long_scratch",
+        "One vigorous 34 s scratch, as long as the longest real one that raised an alert.",
+        70.0,
+        (
+            _rest(0, 15),
+            Segment(15, 49, "scratch", {"at": (0.5, 0.65), "hz": 4.0, "rock": 0.01}),
+            _rest(49, 70),
+        ),
+    )
+
+
+def _preset_steady() -> Scenario:
+    return Scenario(
+        "steady",
+        "KNOWN WEAKNESS (ADR-025): unrealistically regular convulsions of 30 s (missed) "
+        "and 60 s (alerts at 40 s).",
+        230.0,
+        (
+            _rest(0, 15),
+            Segment(15, 45, "convulsion", {"at": (0.5, 0.65), "steady": True}),
+            _rest(45, 140),
+            Segment(140, 200, "convulsion", {"at": (0.5, 0.65), "steady": True}),
+            _rest(200, 230),
+        ),
+    )
+
+
+def _preset_short() -> Scenario:
+    return Scenario(
+        "short",
+        "A 30 s convulsion: the owner reports the shortest real one was about that.",
+        75.0,
+        (_rest(0, 15), Segment(15, 45, "convulsion", {"at": (0.5, 0.65)}), _rest(45, 75)),
+    )
+
+
 def _preset_handheld() -> Scenario:
     return Scenario(
         "handheld",
@@ -504,6 +557,9 @@ PRESETS: dict[str, Callable[[], Scenario]] = {
     "pause": _preset_pause,
     "mixed": _preset_mixed,
     "handheld": _preset_handheld,
+    "short": _preset_short,
+    "steady": _preset_steady,
+    "long_scratch": _preset_long_scratch,
 }
 
 

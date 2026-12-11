@@ -40,7 +40,7 @@ from vigil_edge.config import VigilConfig
 from vigil_edge.contracts import incident_event_message
 from vigil_edge.health import HealthMonitor
 from vigil_edge.incidents import Output
-from vigil_edge.models import IncidentEvent, ShadowDetection, StateChange
+from vigil_edge.models import HeldDetection, IncidentEvent, ShadowDetection, StateChange
 from vigil_edge.outputs import output_to_dict
 from vigil_edge.pipeline import Pipeline
 from vigil_edge.recording import ClipBackend, ClipManager, SoftwareRingBackend
@@ -330,6 +330,15 @@ class EdgeService:
             log.info(
                 "shadow detection (experimental, not alerted): %s peak=%.2f",
                 out.signal_type.value,
+                out.peak_score,
+            )
+        elif isinstance(out, HeldDetection):
+            log.info(
+                "held back, looks steady like scratching (alerts if it continues): %s "
+                "lasted=%.1fs uneven=%.0f%% peak=%.2f",
+                out.signal_type.value,
+                out.at - out.started_at,
+                100 * out.strong_share,
                 out.peak_score,
             )
         if clips is not None:

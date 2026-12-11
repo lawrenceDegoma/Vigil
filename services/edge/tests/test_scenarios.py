@@ -20,7 +20,16 @@ def run(name: str, cfg: VigilConfig | None = None) -> PipelineResult:
     return run_pipeline(SyntheticSource(get_scenario(name), fps=cfg.source.target_fps), cfg)
 
 
-NEGATIVES = ["rest", "walk", "scratch", "shake_off", "lighting", "camera", "person"]
+NEGATIVES = [
+    "rest",
+    "walk",
+    "scratch",
+    "long_scratch",
+    "shake_off",
+    "lighting",
+    "camera",
+    "person",
+]
 
 
 @pytest.mark.parametrize("name", NEGATIVES)
@@ -38,9 +47,30 @@ def test_convulsion_detected_once_with_bounded_latency() -> None:
     m = evaluate(detections_from_result(res), get_scenario("convulsion").labels)
     conv = m[SignalType.CONVULSION]
     assert conv.recall == 1.0 and conv.false_alerts == 0
-    # onset_seconds (25 s, ADR-023) plus a little window lag
-    assert 24.0 <= conv.latencies[0] <= 28.0
+    # onset_seconds (15 s for uneven motion, ADR-025) plus a little window lag
+    assert 14.0 <= conv.latencies[0] <= 18.0
     assert inc.ended_at is not None and 78 <= inc.ended_at <= 84
+
+
+def test_long_scratch_is_held_back_not_merely_unseen() -> None:
+    """The scratch must really reach the alert stage, or the negative test proves nothing."""
+    res = run("long_scratch")
+    assert [type(o).__name__ for o in res.outputs].count("HeldDetection") == 1
+
+
+def test_half_minute_convulsion_is_detected() -> None:
+    """The shortest real seizure was about 30 s (owner, 2026-12-11)."""
+    [inc] = run("short").incidents
+    assert 15 <= inc.opened_at - inc.started_at <= 18
+
+
+@pytest.mark.slow
+def test_known_weakness_steady_convulsions_alert_late_or_not_at_all() -> None:
+    """Documents the cost of ADR-025, so a change to it is noticed. Not a goal: an
+    unrealistically steady 30 s convulsion is missed, a 60 s one alerts at about 40 s."""
+    [inc] = run("steady").incidents
+    assert inc.started_at > 130  # the 30 s episode at 0:15 raised nothing
+    assert 39 <= inc.opened_at - inc.started_at <= 44
 
 
 def test_pause_mid_episode_stays_one_incident() -> None:

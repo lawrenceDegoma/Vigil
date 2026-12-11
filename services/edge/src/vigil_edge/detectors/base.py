@@ -32,7 +32,7 @@ class Detector(ABC):
         self.threshold = threshold
         self.onset_seconds = onset_seconds
         self.min_active_ratio = min_active_ratio
-        # Two-tier confirmation (DETECTION §5.6): without enough strong windows a
+        # Two-tier confirmation (ADR-022, ADR-025): without enough strong windows a
         # candidate must last ``weak_onset_seconds``. Defaults keep one tier.
         self.weak_onset_seconds = onset_seconds
         self.strong_min_share = 0.0

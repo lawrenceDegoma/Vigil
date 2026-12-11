@@ -8,7 +8,8 @@ Per detector:
   windows build a candidate. Pauses up to ``gap_tolerance_seconds`` are
   tolerated. A candidate is *confirmed* once it has lasted ``onset_seconds``
   (measured from its estimated onset) with at least ``min_active_ratio`` of
-  its windows active.
+  its windows active. Too few *strong* windows: it must last the detector's
+  longer ``weak_onset_seconds``, and a ``HeldDetection`` records the wait.
 * **Shadow mode.** Confirmation emits a ``ShadowDetection`` only.
 * **Alert mode.** Confirmation opens an incident, or resumes the previous one
   if the new onset falls within the merge window (``merge_gap_seconds`` for
@@ -36,6 +37,7 @@ from vigil_edge.detectors.base import Detector
 from vigil_edge.models import (
     DetectionResult,
     DetectorMode,
+    HeldDetection,
     Incident,
     IncidentEvent,
     IncidentEventType,
@@ -47,7 +49,7 @@ from vigil_edge.models import (
 )
 from vigil_edge.profiles import Profile
 
-Output = IncidentEvent | StateChange | ShadowDetection
+Output = IncidentEvent | StateChange | ShadowDetection | HeldDetection
 
 
 def _uuid() -> str:
@@ -63,6 +65,7 @@ class _Candidate:
     strong_windows: int = 0
     peak: float = 0.0
     confirmed: bool = False
+    held: bool = False  # its HeldDetection was emitted
 
 
 @dataclass(slots=True)
@@ -171,7 +174,14 @@ class IncidentStateMachine:
         needed = (
             det.onset_seconds if strong_share >= det.strong_min_share else det.weak_onset_seconds
         )
-        if lasted < needed or ratio < det.min_active_ratio:
+        if ratio < det.min_active_ratio:
+            return []
+        if lasted < needed:
+            if lasted >= det.onset_seconds and not cand.held and det.mode is DetectorMode.ALERT:
+                cand.held = True
+                return [
+                    HeldDetection(t, det.name, det.signal_type, cand.onset, strong_share, cand.peak)
+                ]
             return []
 
         cand.confirmed = True

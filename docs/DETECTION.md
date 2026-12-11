@@ -210,6 +210,30 @@ The spread of rhythmic cells relative to the moving body's size separates one sc
 
 The first grid (16x8, about 24 px cells) and absolute extents did not separate them: the scratch spread 0.14 frame-widths against 0.20 for four-leg paddling, and handheld close-ups are not comparable to the Pi view. See ADR-022 for the rule and the evaluation.
 
+### 5.11 A second real seizure, and steady versus uneven motion (2026-12-11)
+
+**New footage.** The owner supplied a second real seizure, filmed by phone (`SeizureSample2`, private). The owner reports it was his shortest yet, **about half a minute**. Paddling is already under way at the first frame and stops about 27 s in (visual estimate); the phone moves, and for a few seconds the legs leave the frame.
+
+**The deployed rules (ADR-023, rules `d200d123`) raise no alert on it.** Only about the first 15 s count as active: later windows are suppressed as `slow_rhythm` (ADR-021; the paddling slows to 1–2 Hz) or `locomotion` (the phone moving). A 25 s onset cannot fit inside a half-minute seizure in any case.
+
+**Steadiness.** `periodicity` (0..1, how much of the motion's energy sits at one frequency) separates the recorded seizures from the scratches that raised the recent false alerts. Medians over the first 25 s (the same handheld or Pi settings each clip is analysed with):
+
+| Clip | Steadiness | Share of windows ≥ 0.65 |
+|---|---|---|
+| Real seizure 1 (handheld) | 0.41 (max 0.62 over the episode) | 0 % |
+| Real seizure 2 (handheld; not seen when 0.65 was chosen) | 0.45 (p90 0.65) | 12 % |
+| Scratch 2026-11-25 06:16 | 0.92 | 100 % |
+| Scratch 2026-12-09 23:51 | 0.96 | 92 % |
+| Scratch 2026-12-11 08:51 | 0.86 | 100 % |
+
+**Camera-shake check.** Both seizures were filmed by hand, so their lower steadiness could have come from the camera. The first seizure's measured hand shake was applied, at 1× and 2×, to five scratch clips framed on the dog and analysed with the handheld settings. Their steadiness barely moved (for example 0.92 → 0.92 → 0.88), so shake does not explain the difference. The test models 2-D shake only, not parallax.
+
+**Sweep** (window features computed once per clip, then each rule replayed: both seizures, the 11 Pi false-alert clips, 7 everyday-behaviour runs, the synthetic set). Uneven onset 13–18 s × steady onset 40/45 s × threshold 0.60/0.65/0.70 × uneven share 0.4/0.5/0.6 × slow-rhythm limit 0.8/1.0/1.2 Hz: **no setting missed either seizure**; false alerts appear at 13–14 s and at share 0.4. At 15 s or longer, threshold 0.65 and share ≥ 0.5, none of the 11 Pi clips alert. With the old 1.8 Hz slow-rhythm limit, the second seizure is caught only when the phone's movement is ignored.
+
+**Timing.** If the camera first sees the first seizure at any point in its first 50 s, the new rules alert 15–16 s later. The second seizure is caught only if it is visible from its first 2 s (the visible paddling is short): the margin is thin.
+
+**Adopted: ADR-025.** `make check-footage` (private manifest) now replays every labelled real clip and fails if either seizure is not alerted within 20 s or any false-alert clip alerts.
+
 ## 6. Known limitations and failure modes
 
 1. **Motion ≠ subject.** There is no dog or person recognition. Any sustained in-place rhythmic motion can trigger: a person exercising, a fan, a TV in view, curtains in wind, another pet. Mitigations: ROI polygon, camera placement, and later a lightweight detector if the Pi benchmark allows (ADR-006).

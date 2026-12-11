@@ -208,3 +208,21 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 **Limits.**
 - Other recipients are not told who acknowledged.
 - If a new alert arrives just as someone replies 2 to an older one, the new one gets marked; the time in the answer is the safeguard.
+
+### ADR-025 — Uneven motion alerts at 15 s; steady motion waits 40 s
+**Status:** accepted by the owner (2026-12-11). Replaces the onsets of ADR-023 and the multi-limb tier of ADR-022; lowers ADR-021's limit.
+**Context.** A second real seizure (DETECTION §5.11), the owner's shortest at about 30 s, raised **no alert** under ADR-023. Three of the last false alerts were sitting scratches of 30–34 s. Raising the onset further would trade one problem for the other; the owner asked for a different cue.
+**Decision.**
+- **Steadiness.** A window is *steady* when its `periodicity` is at least `steady_rhythm = 0.65`. Both recorded seizures are uneven (medians 0.41 and 0.45); the scratches are steady (0.86–0.96). A camera-shake test rules out handheld filming as the cause.
+- **Onsets.** A candidate confirms after `onset_seconds = 15` if at least `uneven_min_share = 0.5` of its active windows are uneven; otherwise after `steady_onset_seconds = 40`. Steady motion is delayed, never ignored.
+- **Slow rhythm.** `slow_rhythm_hz` 1.8 → **1.0**: the second seizure slowed to 1–2 Hz and was being suppressed.
+- **Held-back log.** When a candidate reaches 15 s but has to wait because it looks steady, the state machine emits a `HeldDetection` and the service logs it (no video, no export), so a wrongly delayed alert can be found afterwards.
+- The ADR-022 multi-limb keys are removed; the spatial features are still computed and logged.
+**Evidence.** All labelled real clips via `make check-footage`: seizure 1 alerted at 15.2 s (was 25.4 s), seizure 2 at 16.3 s (was missed), 0 of 11 Pi false-alert clips, 0 of 7 everyday runs. Synthetic: 7/8 convulsions, 0 false alerts, latency median 15.2 s.
+**Consequences.**
+- **A steady seizure shorter than about 40 s is missed** (the synthetic `steady` scenario keeps this visible); one of 60 s alerts at 40 s. A short seizure now depends on being recognised as uneven. Evidence for that: two real seizures, both filmed close up by phone, not by the Pi camera.
+- **Thin margin on the second seizure:** caught only if visible from its first 2 s.
+- **New false alerts are possible** from uneven activity lasting 15 s or more (for example rough play). The Pi keeps clips only of alerts, so this cannot be estimated beforehand.
+- The values were chosen on the clips they are evaluated on, except seizure 2's steadiness, which was measured after 0.65 was chosen.
+- Rules versions: default `8857272c`; the owner's deployed crop config `ae6f48a3`.
+- **Deploy and undo:** `sudo deploy/pi/apply-adr025.sh` (checks the new config with the new code before restarting; `--undo` restores the previous code and config). Rehearsed in a Bookworm container from the Pi's current config.

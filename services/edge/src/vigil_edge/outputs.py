@@ -17,6 +17,7 @@ from vigil_edge.config import config_to_dict
 from vigil_edge.incidents import Output
 from vigil_edge.models import (
     FrameFeatures,
+    HeldDetection,
     IncidentEvent,
     ShadowDetection,
     StateChange,
@@ -73,6 +74,16 @@ def output_to_dict(out: Output) -> dict[str, Any]:
             "detector": out.detector,
             "signal_type": out.signal_type.value,
             "started_at": round(out.started_at, 3),
+            "peak_score": round(out.peak_score, 4),
+        }
+    if isinstance(out, HeldDetection):
+        return {
+            "kind": "held_detection",
+            "at": round(out.at, 3),
+            "detector": out.detector,
+            "signal_type": out.signal_type.value,
+            "started_at": round(out.started_at, 3),
+            "strong_share": round(out.strong_share, 3),
             "peak_score": round(out.peak_score, 4),
         }
     raise TypeError(type(out))
@@ -168,6 +179,12 @@ class ConsoleReporter(NullObserver):
             )
         elif isinstance(output, StateChange):
             print(f"[{at}] state {d['from']} → {d['to']} ({d['reason']})", file=self._out)
+        elif isinstance(output, HeldDetection):
+            print(
+                f"[{at}] held_detection   {d['signal_type']} looks steady, waiting longer "
+                f"onset≈{fmt_time(d['started_at'])}",
+                file=self._out,
+            )
         else:
             print(
                 f"[{at}] shadow_detection {d['signal_type']} (experimental, no alert) "

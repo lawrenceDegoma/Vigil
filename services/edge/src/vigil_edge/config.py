@@ -137,7 +137,7 @@ class ConvulsionConfig:
 
     mode: DetectorMode = DetectorMode.ALERT
     threshold: float = 0.5  # window score needed to count as active
-    onset_seconds: float = 25.0  # persistence before an incident opens (ADR-023; was 10)
+    onset_seconds: float = 15.0  # persistence before an incident opens (uneven motion, ADR-025)
     min_active_ratio: float = 0.6  # fraction of windows active during the onset period
     # Score ramps: (value giving 0, value giving 1)
     active_ratio_ramp: Range = (0.5, 0.9)
@@ -152,18 +152,16 @@ class ConvulsionConfig:
     max_region_area: float = 0.6  # motion over most of the frame = scene-wide change
     # A clearly rhythmic motion slower than this (Hz) is evidence AGAINST a convulsion
     # (e.g. a person exercising). 0 disables. See DETECTION §5.4 and ADR-021.
-    slow_rhythm_hz: float = 1.8  # ADR-021
+    slow_rhythm_hz: float = 1.0  # ADR-021, lowered from 1.8 by ADR-025
     slow_rhythm_min_periodicity: float = 0.3  # only when the rhythm is this clear
-    # Multi-limb evidence (DETECTION §5.6, ADR-022): a window is "strong" when the
-    # rhythmically moving cells spread at least multi_region_extent x the size of the
-    # moving body (one scratching leg stays compact; paddling limbs span the body).
-    # A candidate confirms after onset_seconds if >= multi_region_min_share of its
-    # active windows are strong, otherwise only after single_region_onset_seconds.
-    # ADR-023 sets both onsets to 25 s: close to the camera, a sitting scratch looked
-    # multi-limb (DETECTION §5.7), so the shorter tier is disabled by default.
-    multi_region_extent: float = 0.8
-    multi_region_min_share: float = 0.3
-    single_region_onset_seconds: float = 25.0  # ADR-023: equal to onset_seconds (tier off)
+    # Steady versus uneven motion (DETECTION §5.11, ADR-025): scratching is almost
+    # mechanical, the recorded seizures are not. A window is "steady" when its
+    # periodicity reaches steady_rhythm. A candidate confirms after onset_seconds if at
+    # least uneven_min_share of its active windows are uneven, otherwise only after
+    # steady_onset_seconds. Steady motion is delayed, never ignored.
+    steady_rhythm: float = 0.65
+    uneven_min_share: float = 0.5
+    steady_onset_seconds: float = 40.0
 
     def __post_init__(self) -> None:
         _validate_detector("convulsion", self.threshold, self.onset_seconds, self.min_active_ratio)
@@ -171,13 +169,14 @@ class ConvulsionConfig:
             _check_range(f"detectors.convulsion.{name}", getattr(self, name))
         if not (0.0 <= self.rhythm_floor <= 1.0):
             raise ConfigError("detectors.convulsion.rhythm_floor must be within [0, 1]")
-        if not (
-            0.0 < self.multi_region_extent <= 5.0 and 0.0 <= self.multi_region_min_share <= 1.0
-        ):
-            raise ConfigError("detectors.convulsion.multi_region_* out of range")
-        if self.single_region_onset_seconds < self.onset_seconds:
+        if not (0.0 < self.steady_rhythm <= 1.0 and 0.0 <= self.uneven_min_share <= 1.0):
             raise ConfigError(
-                "detectors.convulsion.single_region_onset_seconds must be >= onset_seconds"
+                "detectors.convulsion.steady_rhythm must be in (0, 1] and "
+                "uneven_min_share within [0, 1]"
+            )
+        if not (self.onset_seconds <= self.steady_onset_seconds <= 600.0):
+            raise ConfigError(
+                "detectors.convulsion.steady_onset_seconds must be within [onset_seconds, 600]"
             )
         if not (0.0 <= self.slow_rhythm_hz <= 3.0):
             raise ConfigError("detectors.convulsion.slow_rhythm_hz must be within [0, 3]")

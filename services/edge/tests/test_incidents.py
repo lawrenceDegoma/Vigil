@@ -11,6 +11,7 @@ from vigil_edge.detectors import ConvulsionDetector, VomitingDetector
 from vigil_edge.incidents import IncidentStateMachine, Output
 from vigil_edge.models import (
     DetectorMode,
+    HeldDetection,
     IncidentEvent,
     IncidentEventType,
     MonitorState,
@@ -31,11 +32,9 @@ def make_fsm(
     counter = itertools.count(1)
     return IncidentStateMachine(
         [
-            # FSM mechanics tests pin the onsets (the pre-ADR-023 10 s / 20 s tiers) so they
-            # test persistence logic, not the deployed default (25 s, ADR-023).
-            ConvulsionDetector(
-                ConvulsionConfig(onset_seconds=10.0, single_region_onset_seconds=20.0)
-            ),
+            # FSM mechanics tests pin the onsets (10 s / 20 s) so they test persistence
+            # logic, not the default (15 s / 40 s, ADR-025).
+            ConvulsionDetector(ConvulsionConfig(onset_seconds=10.0, steady_onset_seconds=20.0)),
             VomitingDetector(VomitingConfig(mode=vomiting_mode)),
         ],
         get_profile("dog"),
@@ -249,8 +248,8 @@ def _drive_conv(
     return out
 
 
-def test_single_region_rhythm_needs_the_longer_onset() -> None:
-    """One spot moving (e.g. a scratching leg) must persist 20 s, not 10 s (ADR-022)."""
+def test_weak_evidence_needs_the_longer_onset() -> None:
+    """Steady motion (e.g. scratching) must persist 20 s, not 10 s (ADR-025)."""
     short = _drive_conv(make_fsm(), 60, (10, 26), strong=lambda i: False)  # ~16 s
     assert events(short, IncidentEventType.OPENED) == []
     long = _drive_conv(make_fsm(), 80, (10, 45), strong=lambda i: False)
@@ -258,14 +257,29 @@ def test_single_region_rhythm_needs_the_longer_onset() -> None:
     assert opened.at - opened.incident.started_at >= 20.0
 
 
-def test_multi_limb_rhythm_keeps_the_fast_onset() -> None:
+def test_held_back_candidates_are_reported_once() -> None:
+    """A wrongly delayed alert must leave a trace (ADR-025)."""
+    ended = _drive_conv(make_fsm(), 60, (10, 26), strong=lambda i: False)
+    [held] = [o for o in ended if isinstance(o, HeldDetection)]
+    assert 10.0 <= held.at - held.started_at < 11.0 and held.strong_share == 0.0
+    alerted = _drive_conv(make_fsm(), 80, (10, 45), strong=lambda i: False)
+    assert len([o for o in alerted if isinstance(o, HeldDetection)]) == 1
+    assert len(events(alerted, IncidentEventType.OPENED)) == 1
+    strong = _drive_conv(make_fsm(), 60, (10, 30), strong=lambda i: True)
+    brief = _drive_conv(make_fsm(), 60, (10, 18), strong=lambda i: False)
+    assert not [o for o in strong + brief if isinstance(o, HeldDetection)]
+
+
+def test_strong_evidence_keeps_the_fast_onset() -> None:
     outs = _drive_conv(make_fsm(), 60, (10, 30), strong=lambda i: True)
     [opened] = events(outs, IncidentEventType.OPENED)
     assert 10.0 <= opened.at - opened.incident.started_at < 11.0
 
 
-def test_intermittent_multi_limb_evidence_is_enough() -> None:
-    # Real paddling shows the spread in most but not all windows; 1 in 3 suffices.
-    outs = _drive_conv(make_fsm(), 60, (10, 30), strong=lambda i: i % 3 == 0)
-    [opened] = events(outs, IncidentEventType.OPENED)
+def test_mostly_strong_evidence_is_enough() -> None:
+    # A real seizure can look steady for a moment; half the windows must be uneven.
+    mostly = _drive_conv(make_fsm(), 60, (10, 30), strong=lambda i: i % 3 != 0)
+    [opened] = events(mostly, IncidentEventType.OPENED)
     assert opened.at - opened.incident.started_at < 11.0
+    rarely = _drive_conv(make_fsm(), 60, (10, 29), strong=lambda i: i % 3 == 0)
+    assert events(rarely, IncidentEventType.OPENED) == []

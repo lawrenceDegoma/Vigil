@@ -70,6 +70,19 @@ def test_end_to_end_incident_clip_and_messages(tmp_path: Path, repo_root: Path) 
     assert rec.incident_ids == (events[0]["incident_id"],)
 
 
+def test_held_back_scratch_is_logged_not_exported(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A steady scratch past 15 s leaves a log line, no alert, no clip (ADR-025)."""
+    svc = EdgeService(cfg(tmp_path), lambda: synth("long_scratch"))
+    with caplog.at_level("INFO", logger="vigil_edge.service"):
+        svc.run(housekeeping_thread=False)
+    assert [m for m in outbox(svc) if m["kind"] == "incident_event"] == []
+    assert any("held back, looks steady" in r.getMessage() for r in caplog.records)
+    store = LocalStore(svc.paths.db)
+    assert store.list_clips() == []
+
+
 def test_maintenance_mode_exports_nothing(tmp_path: Path) -> None:
     c = cfg(tmp_path)
     flag = Path(c.service.data_dir) / "state" / "maintenance"
