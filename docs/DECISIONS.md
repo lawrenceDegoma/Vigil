@@ -195,7 +195,7 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 - Rules versions: default `505de664`; the owner's deployed crop config `d200d123`.
 
 ### ADR-024 — Acknowledge an alert by replying to the text
-**Status:** accepted by the owner (2026-12-11); deployed, with the reply prompt off until a real reply has been tested.
+**Status:** accepted by the owner (2026-12-11); deployed and live 2026-12-11 (a real reply was tested before the prompt was turned on).
 **Context.** Real SMS went live before the dashboard (Phase 4) exists, so recipients had no way to acknowledge an alert or stop its reminders.
 **Decision.** Twilio posts incoming texts to the `sms-reply` function. **1** = acknowledged ("checking"); **2** = false positive ("false alarm"). Either one stops the reminders for everyone.
 - **Authentication.** Every request must carry a valid `X-Twilio-Signature` made with our auth token; with no token configured, everything is refused. The sender is then identified by phone number, which must be an enabled contact of an active member.
