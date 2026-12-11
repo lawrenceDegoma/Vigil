@@ -6,7 +6,8 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1.0.13";
 import postgres from "npm:postgres@3.4.9";
 import { newDeviceToken, sha256Hex } from "../../functions/_shared/auth.ts";
-import { OPT_IN_CONFIRMATION } from "../../functions/_shared/messages.ts";
+import { OPT_IN_CONFIRMATION, REPLY_PROMPT } from "../../functions/_shared/messages.ts";
+import { twilioSignature } from "../../functions/_shared/replies.ts";
 
 const DB_URL = Deno.env.get("E2E_DB_URL") ??
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -60,6 +61,26 @@ function post(path: string, body: unknown, headers: Record<string, string>) {
 const ingest = (messages: unknown[], tok = token) =>
   post("device-ingest", { messages }, { Authorization: `Bearer ${tok}` });
 const runDispatch = () => post("dispatch", {}, { "x-vigil-dispatch-secret": SECRET });
+
+/** A text reply, signed the way Twilio signs it (fake token from sms-dry-run.sh). */
+async function reply(from: string, body: string, token = "local-test-token") {
+  const url = `${FN_URL}/sms-reply`;
+  const params = new URLSearchParams({
+    MessageSid: "SM" + crypto.randomUUID().replaceAll("-", ""),
+    From: from,
+    To: "+18005550100",
+    Body: body,
+  });
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "X-Twilio-Signature": await twilioSignature(token, url, params),
+    },
+    body: params.toString(),
+  });
+  return { status: res.status, text: await res.text() };
+}
 
 async function sent(kind: string, incident?: string) {
   return await sql`select to_e164, body, provider, status from public.notifications
@@ -253,6 +274,35 @@ Deno.test({
           const alerts = await sent("incident_alert", edgeIncident.id);
           assertEquals(alerts.map((a) => a.to_e164), [phones.admin, phones.fam1, phones.fam2]);
           assert(alerts.every((a) => a.status === "sent" && a.body.startsWith("Vigil URGENT:")));
+          assert(alerts.every((a) => a.body.includes(REPLY_PROMPT.trim())), "says how to reply");
+        },
+      );
+
+      await t.step(
+        "text replies: forged ones refused; 1 acknowledges, 2 = false alarm",
+        async () => {
+          const status = async () =>
+            (await sql`select status, status_changed_by from public.incidents
+            where device_id = ${deviceId} and id <> ${incident}`)[0];
+          assertEquals((await reply(phones.fam2, "1", "wrong-token")).status, 401);
+          const stranger = await reply("+15555550999", "1");
+          assertEquals(stranger.status, 200);
+          assert(stranger.text.endsWith("<Response></Response>"), "strangers get no answer");
+          assertMatch((await reply(phones.fam2, "2 minutes away")).text, /didn't understand/);
+          assertEquals((await status()).status, "open");
+
+          assertMatch((await reply(phones.fam2, "1")).text, /marked as being checked/);
+          const acked = await status();
+          assertEquals([acked.status, acked.status_changed_by], ["acknowledged", users.fam2]);
+          await sql`update public.incidents set alerted_at = now() - interval '700 seconds'
+          where device_id = ${deviceId}`;
+          const before = (await sent("incident_reminder")).length;
+          await runDispatch();
+          assertEquals((await sent("incident_reminder")).length, before, "reminders stopped");
+
+          assertMatch((await reply(phones.admin, "2")).text, /marked as a false alarm/);
+          assertEquals((await status()).status, "false_positive");
+          assertMatch((await reply(phones.fam1, "1")).text, /already marked as a false alarm/);
         },
       );
 

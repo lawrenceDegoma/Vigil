@@ -17,6 +17,9 @@ eval "$(npx supabase status -o env 2>/dev/null | grep -E '^(ANON_KEY|SERVICE_ROL
 {
   echo "VIGIL_PUBLIC_SUPABASE_URL=${API_URL}"
   echo "SMS_PROVIDER=mock"
+  echo "SMS_REPLIES_ENABLED=yes"
+  echo "TWILIO_AUTH_TOKEN=local-test-token"  # fake: signs test replies only
+  echo "TWILIO_REPLY_URL=${API_URL}/functions/v1/sms-reply"
   echo "VIGIL_DISPATCH_SECRET=$(cat "$SECRET_FILE")"
   echo "VIGIL_APP_URL=http://localhost:5173"
 } > "$ENV_FILE"
@@ -32,7 +35,7 @@ trap cleanup EXIT
 
 echo "waiting for edge functions..."
 # Every function boots lazily; wait until each answers (401 = up and refusing us).
-for fn in dispatch device-ingest clip-upload clip-url; do
+for fn in dispatch device-ingest clip-upload clip-url sms-reply; do
   for _ in $(seq 1 60); do
     code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:54321/functions/v1/$fn" || true)
     if [ "$code" = "401" ]; then break; fi

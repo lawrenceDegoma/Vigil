@@ -309,3 +309,9 @@ About 17 hours after ADR-023 was deployed (rules `d200d123`), the Pi raised an u
 Another hind-leg scratch while sitting (mock SMS only; owner-confirmed 2026-12-11). The rhythm ran for about 31 s at 3.4–4.5 Hz, and replay with the deployed settings reproduces the incident (onset + 25.3 s). As in §5.8, the scratch outlasted the 25 s onset by a few seconds.
 
 **Rate:** 2 false alerts in about 16.5 days under ADR-023 (to 2026-12-11). **Owner decision (2026-12-11): keep 25 s for now**, as in §5.8.
+
+### 5.10 Third false alert under ADR-023 (2026-12-11 08:51 PST)
+
+Another scratch (owner-confirmed), and the first alert sent as real texts. The rhythm ran for about 34 s at 3.7–4.1 Hz; replay reproduces the incident (onset + 25.4 s).
+
+**Rate:** 3 false alerts in about 17 days under ADR-023, all scratches of about 30 s or more; two of the three came within 33 hours. Not yet evaluated: a 35–40 s onset (§5.8).

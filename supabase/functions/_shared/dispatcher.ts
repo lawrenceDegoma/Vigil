@@ -43,6 +43,7 @@ export interface EngineDb {
 export interface DispatchOptions {
   now?: () => Date;
   appUrl?: string | null;
+  replyPrompt?: boolean; // tell people how to reply (ADR-024)
   batchSize?: number;
   deadlineMs?: number;
   periodic?: boolean; // run reminders + stale checks first (cron); false for inline dispatch
@@ -97,6 +98,7 @@ export async function dispatch(
         offlineSince: n.offline_since,
         now: now(),
         appUrl: opts.appUrl,
+        replyPrompt: opts.replyPrompt,
       });
       const res = await provider.send(n.to_e164, body);
       return { body, id: res.id };

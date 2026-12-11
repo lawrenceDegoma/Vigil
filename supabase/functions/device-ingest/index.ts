@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
           periodic: false,
           deadlineMs: 8_000,
           appUrl: Deno.env.get("VIGIL_APP_URL"),
+          replyPrompt: Deno.env.get("SMS_REPLIES_ENABLED") === "yes",
         });
       } catch (e) {
         // Messages stay queued; the cron dispatcher retries them.

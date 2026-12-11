@@ -419,6 +419,9 @@ enabled = true
 [functions.device-ingest]
 verify_jwt = false
 
+[functions.sms-reply]
+verify_jwt = false
+
 [functions.dispatch]
 verify_jwt = false
 

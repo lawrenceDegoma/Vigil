@@ -23,6 +23,7 @@ Deno.serve(async (req) => {
     const report = await dispatch(db, provider, {
       deadlineMs: 20_000,
       appUrl: Deno.env.get("VIGIL_APP_URL"),
+      replyPrompt: Deno.env.get("SMS_REPLIES_ENABLED") === "yes",
     });
     const pruned = await db.pruneHealth(new Date());
     let clipsExpired = 0;

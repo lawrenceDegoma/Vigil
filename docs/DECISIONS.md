@@ -194,3 +194,17 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 - **The value was chosen on the clips it is evaluated on.** A longer scratch, or sustained petting, can still alert. The belly rub stays quiet because its rhythm was intermittent, not because human contact is recognised (ADR-013 remains open).
 - Rules versions: default `505de664`; the owner's deployed crop config `d200d123`.
 
+### ADR-024 — Acknowledge an alert by replying to the text
+**Status:** accepted by the owner (2026-12-11); deployed, with the reply prompt off until a real reply has been tested.
+**Context.** Real SMS went live before the dashboard (Phase 4) exists, so recipients had no way to acknowledge an alert or stop its reminders.
+**Decision.** Twilio posts incoming texts to the `sms-reply` function. **1** = acknowledged ("checking"); **2** = false positive ("false alarm"). Either one stops the reminders for everyone.
+- **Authentication.** Every request must carry a valid `X-Twilio-Signature` made with our auth token; with no token configured, everything is refused. The sender is then identified by phone number, which must be an enabled contact of an active member.
+- **Least privilege.** A text can only set those two statuses, only on incidents texted to that phone in the last 24 h. Sender IDs can be spoofed by a determined attacker; the worst outcome is a silenced reminder or a wrong label, never access to clips or settings, and the first alert has already gone out.
+- **Exact matches only.** "2 minutes away" is not understood, rather than read as a false alarm.
+- **Scope.** 1 covers every open alert texted to that phone. 2 covers only the last one, so it cannot hide another alert; the answer names the alert's time and says if another is still open. A late 1 never undoes a false alarm.
+- **STOP, START and HELP** belong to Twilio and the carriers; the function stays silent.
+- **Privacy.** The text itself is not stored, only what it was understood to mean (`sms_replies`, admin-readable). 20 replies per phone per hour, against auto-responder loops.
+- **Prompt.** `SMS_REPLIES_ENABLED=yes` adds "Reply 1 = checking, 2 = false alarm." to alerts and reminders, so nobody is told to reply before replies work.
+**Limits.**
+- Other recipients are not told who acknowledged.
+- If a new alert arrives just as someone replies 2 to an older one, the new one gets marked; the time in the answer is the safeguard.

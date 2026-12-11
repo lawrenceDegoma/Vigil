@@ -29,6 +29,7 @@ export interface MessageContext {
   offlineSince: Date | null;
   now: Date;
   appUrl?: string | null;
+  replyPrompt?: boolean; // text replies are set up (ADR-024)
 }
 
 const OBSERVATION: Record<SignalType, string> = {
@@ -42,6 +43,9 @@ const OBSERVATION: Record<SignalType, string> = {
 export const OPT_IN_CONFIRMATION = "Vigil Alerts: you're signed up for pet-monitor alerts from " +
   "your household. Msg freq varies. Msg & data rates may apply. " +
   "Reply STOP to opt out, HELP for help.";
+
+/** Added to alerts and reminders when text replies are on; see replies.ts. */
+export const REPLY_PROMPT = " Reply 1 = checking, 2 = false alarm.";
 
 const LATE_AFTER_MS = 10 * 60 * 1000;
 
@@ -92,19 +96,20 @@ export function renderMessage(ctx: MessageContext): string {
       if (!ctx.signalType || !ctx.startedAt) throw new Error("incident context missing");
       const subject = name(ctx.subjectName, "your pet");
       const what = OBSERVATION[ctx.signalType];
+      const reply = ctx.replyPrompt ? REPLY_PROMPT : "";
       let when = localTime(ctx.startedAt, ctx.now, ctx.timezone);
       if (ctx.now.getTime() - ctx.startedAt.getTime() > LATE_AFTER_MS) when += " (reported late)";
       if (ctx.kind === "incident_reminder") {
         const n = Math.max(1, ctx.round - 1);
         return plain(
           `Vigil reminder ${n}/${ctx.reminderRounds}: ${what} for ${subject} at ${when} ` +
-            `has not been acknowledged.${link(ctx)}`,
+            `has not been acknowledged.${reply}${link(ctx)}`,
         );
       }
       const urgent = ctx.severity === "urgent";
       return plain(
         `Vigil${urgent ? " URGENT" : ""}: ${what} seen for ${subject} at ${when} (${device}).` +
-          `${urgent ? " Please check now." : ""}${link(ctx)}`,
+          `${urgent ? " Please check now." : ""}${reply}${link(ctx)}`,
       );
     }
     case "device_offline": {

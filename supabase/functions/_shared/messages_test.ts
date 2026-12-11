@@ -6,6 +6,7 @@ import {
   OPT_IN_CONFIRMATION,
   plain,
   renderMessage,
+  REPLY_PROMPT,
 } from "./messages.ts";
 
 const now = new Date("2026-11-20T05:45:00Z"); // 9:45 PM, Nov 19, in Los Angeles
@@ -35,6 +36,35 @@ Deno.test("urgent alert wording", () => {
   );
   assertMatch(m, GSM_SAFE);
   assert(m.length <= 306, "fits in two SMS segments");
+});
+
+Deno.test("reply prompt: only on incident texts, only when replies are on", () => {
+  const on = { ...base, appUrl: null, replyPrompt: true };
+  const alert = renderMessage(on);
+  assertEquals(
+    alert,
+    "Vigil URGENT: possible seizure-like movement seen for Rex at 9:41 PM (Living room). " +
+      "Please check now. Reply 1 = checking, 2 = false alarm.",
+  );
+  assert(alert.length <= 160, `${alert.length} characters`);
+  const reminder = renderMessage({ ...on, kind: "incident_reminder", round: 2 });
+  assert(reminder.endsWith("has not been acknowledged." + REPLY_PROMPT), reminder);
+  assert(reminder.length <= 160, `${reminder.length} characters`);
+  assertStringIncludes(
+    renderMessage({ ...on, appUrl: "https://x.test" }),
+    "alarm. https://x.test/",
+  );
+  for (
+    const kind of [
+      "device_offline",
+      "device_recovered",
+      "test_alert",
+      "opt_in_confirmation",
+    ] as const
+  ) {
+    assert(!renderMessage({ ...on, kind }).includes("Reply 1"), kind);
+  }
+  assert(!renderMessage(base).includes("Reply 1"));
 });
 
 Deno.test("warnings never mention seizures or urgency", () => {

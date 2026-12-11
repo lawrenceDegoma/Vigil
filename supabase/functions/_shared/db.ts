@@ -6,6 +6,7 @@ import postgres from "npm:postgres@3.4.9";
 import type { ClaimedNotification, Completion, EngineDb } from "./dispatcher.ts";
 import type { ClipAccessRow, ClipDb, ClipRegistration, RegisterResult } from "./clips.ts";
 import type { Json } from "./contracts.ts";
+import type { ReplyAction, ReplyDb, ReplyResult } from "./replies.ts";
 
 export interface Device {
   id: string;
@@ -20,7 +21,7 @@ export type IngestResult = {
   [k: string]: unknown;
 };
 
-export class Db implements EngineDb, ClipDb {
+export class Db implements EngineDb, ClipDb, ReplyDb {
   readonly sql: postgres.Sql;
 
   constructor(url: string) {
@@ -101,6 +102,17 @@ export class Db implements EngineDb, ClipDb {
     await this.sql`
       select private.complete_notification(${id}, ${c.ok}, ${c.provider}, ${c.providerMessageId},
                                             ${c.body}, ${c.error}, ${c.retryAt}, ${now})`;
+  }
+
+  async ingestSmsReply(
+    sid: string,
+    from: string,
+    action: ReplyAction | null,
+    now: Date,
+  ): Promise<ReplyResult> {
+    const [row] = await this.sql`
+      select private.ingest_sms_reply(${sid}, ${from}, ${action}, ${now}) as r`;
+    return row.r as ReplyResult;
   }
 
   // ------------------------------------------------------------------ clips
