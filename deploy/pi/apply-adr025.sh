@@ -8,7 +8,9 @@
 #   [detectors.convulsion] onset_seconds 25 -> 15, slow_rhythm_hz 1.8 -> 1.0,
 #   multi_region_extent / multi_region_min_share / single_region_onset_seconds removed,
 #   steady_rhythm = 0.65, uneven_min_share = 0.5, steady_onset_seconds = 40 added.
-# Anything else in the file (camera crop, recording, cloud) is left as it is.
+# Settings the file leaves at their defaults are added. Anything else in the file (camera
+# crop, recording, cloud) is left as it is. Refuses unless the Pi runs exactly rules d200d123
+# and the result is exactly ae6f48a3.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
 
@@ -30,6 +32,20 @@ print(f"    rules {c.rule_version}: uneven {d.onset_seconds:g} s"
       + (f", steady {steady:g} s, slow rhythm below {d.slow_rhythm_hz:g} Hz" if steady else ""))
 PY
 }
+
+# rules <python> <config> [pythonpath]: just the rule_version hash.
+rules() {
+    env ${3:+PYTHONPATH="$3"} "$1" - "$2" <<'PY'
+import sys
+from vigil_edge.config import load_config
+print(load_config(sys.argv[1]).rule_version.rsplit("+", 1)[-1])
+PY
+}
+
+# The rule_version hash covers every detection setting, so these two pin the change exactly:
+# only a Pi running the ADR-023 rules is touched, and only into the ADR-025 rules.
+FROM_RULES=d200d123
+TO_RULES=ae6f48a3
 
 wait_healthy() {
     echo "==> waiting for a healthy heartbeat (up to 90 s)"
@@ -69,6 +85,11 @@ fi
 
 echo "==> currently running"
 effective "$VENV/bin/python" "$CONF"
+current=$(rules "$VENV/bin/python" "$CONF")
+if [[ "$current" != "$FROM_RULES" ]]; then
+    echo "!! running rules are $current, expected $FROM_RULES: not changing a hand-edited config" >&2
+    exit 1
+fi
 
 echo "==> writing the new settings to a temporary copy"
 new=$(mktemp)
@@ -90,10 +111,12 @@ replace = {
     "multi_region_extent": "",
     "multi_region_min_share": "",
 }
-out, section, seen = [], None, set()
+out, section, seen, end = [], None, set(), None
 for line in open(src):
     header = re.match(r"\s*\[([^\]]+)\]", line)
     if header:
+        if section == "detectors.convulsion":
+            end = len(out)
         section = header.group(1).strip()
     key = re.match(r"\s*([A-Za-z_]+)\s*=\s*([^#\s]+)", line)
     if section == "detectors.convulsion" and key and key.group(1) in replace:
@@ -103,15 +126,28 @@ for line in open(src):
         seen.add(k)
         line = replace[k]
     out.append(line)
-missing = set(replace) - seen
-if missing:
-    sys.exit(f"!! [detectors.convulsion] lacks {sorted(missing)}; edit by hand")
+if section == "detectors.convulsion":
+    end = len(out)
+if end is None:
+    out.append("\n[detectors.convulsion]\n")
+    end = len(out)
+# Settings the file left at their defaults: add the new values at the end of the section.
+while end > 0 and not out[end - 1].strip():
+    end -= 1
+added = [replace[k] for k in ("onset_seconds", "slow_rhythm_hz", "single_region_onset_seconds")
+         if k not in seen]
+out[end:end] = added
 open(dst, "w").write("".join(out))
 PY
 diff -u "$CONF" "$new" || true
 
 echo "==> checking the new settings with the new code (service still running)"
 effective python3 "$new" "$REPO/services/edge/src"
+target=$(rules python3 "$new" "$REPO/services/edge/src")
+if [[ "$target" != "$TO_RULES" ]]; then
+    echo "!! new rules would be $target, expected $TO_RULES: nothing changed" >&2
+    exit 1
+fi
 
 echo "==> saving the current code and config for --undo"
 rm -rf "$STATE"
