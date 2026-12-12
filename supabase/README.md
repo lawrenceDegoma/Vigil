@@ -16,6 +16,7 @@ npm run db:reset            # re-apply migrations from scratch
 | `…0400_clips` | private `incident-clips` bucket (no user storage policies), `clip_files` parts, `register_clip` / `complete_clip_part` (alerted incidents only), `clip_access`, cloud clip retention |
 | `…0300_ingest_and_notify` | `private.*` engine: idempotent, reorder-tolerant ingestion; fan-out to every contact; reminder rounds; admin-only offline/recovery; per-hour cap (never on first urgent alerts); leased claims; pg_cron job calling the `dispatch` function |
 | `…1211001000_sms_replies` | acknowledge by text (ADR-024): `sms_replies` log, `private.ingest_sms_reply` |
+| `…1212001100_portal_users` | `claim_notifications` returns `portal_user` (has a Google sign-in): only they get the portal line in texts (ADR-026) |
 
 Rules worth knowing:
 - Devices never use Supabase user roles. Edge Functions authenticate the device token (stored only as a SHA-256 hash) and call `private.*` over a direct database connection.
@@ -32,6 +33,8 @@ Edge Functions (`supabase/functions/`):
 | `sms-reply` | Twilio (signed webhook) | text replies: 1 = checking, 2 = false alarm (ADR-024) |
 | `clip-upload` | device token | register clip → signed upload URLs → complete (size-checked) |
 | `clip-url` | signed-in user | 5-minute signed view links; download links for admins only; audited |
+
+The portal (`apps/web`) calls `clip-url` from the browser; `VIGIL_APP_URL` is the only allowed CORS origin (scheme and host, no path).
 
 `make sms-dry-run` runs both end-to-end suites (alerts and clips) against the local stack with the mock SMS provider.
 

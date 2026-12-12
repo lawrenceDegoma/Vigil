@@ -23,7 +23,7 @@ const base: MessageContext = {
   timezone: "America/Los_Angeles",
   offlineSince: null,
   now,
-  appUrl: "https://vigil.example.test/",
+  portalNote: false,
 };
 const GSM_SAFE = /^[\x20-\x7e]*$/;
 
@@ -32,14 +32,14 @@ Deno.test("urgent alert wording", () => {
   assertEquals(
     m,
     "Vigil URGENT: possible seizure-like movement seen for Rex at 9:41 PM (Living room). " +
-      "Please check now. https://vigil.example.test/incidents/c815ad78-26fd-4124-8159-b201d281b02a",
+      "Please check now.",
   );
   assertMatch(m, GSM_SAFE);
   assert(m.length <= 306, "fits in two SMS segments");
 });
 
 Deno.test("reply prompt: only on incident texts, only when replies are on", () => {
-  const on = { ...base, appUrl: null, replyPrompt: true };
+  const on = { ...base, replyPrompt: true };
   const alert = renderMessage(on);
   assertEquals(
     alert,
@@ -51,8 +51,8 @@ Deno.test("reply prompt: only on incident texts, only when replies are on", () =
   assert(reminder.endsWith("has not been acknowledged." + REPLY_PROMPT), reminder);
   assert(reminder.length <= 160, `${reminder.length} characters`);
   assertStringIncludes(
-    renderMessage({ ...on, appUrl: "https://x.test" }),
-    "alarm. https://x.test/",
+    renderMessage({ ...on, portalNote: true }),
+    "alarm. Details and clip in the Vigil portal.",
   );
   for (
     const kind of [
@@ -123,7 +123,7 @@ Deno.test("user-provided names are cleaned and bounded; no link without app URL"
     ...base,
     subjectName: "  Rex’s   pup ",
     deviceName: "x".repeat(200),
-    appUrl: null,
+    portalNote: false,
   });
   assertStringIncludes(m, "for Rex's pup at");
   assert(!m.includes("http"));
@@ -168,4 +168,19 @@ Deno.test("opt-in confirmation: names the program, rates, HELP and STOP, one seg
   assertMatch(m, GSM_SAFE);
   assert(m.length <= 160, `${m.length} characters`);
   assert(!/seizure|vomit|urgent|http/i.test(m));
+});
+
+Deno.test("portal note: no links, only for portal users, fits two segments", () => {
+  for (const portalNote of [false, true]) {
+    for (const kind of ["incident_alert", "incident_reminder"] as const) {
+      const m = renderMessage({ ...base, kind, round: 2, portalNote, replyPrompt: true });
+      assert(!/https?:|www\.|\.(com|io|app)\b/.test(m), m);
+      assertEquals(m.includes("Vigil portal"), portalNote, m);
+      assertMatch(m, GSM_SAFE);
+      assert(m.length <= 306, `${m.length} characters`);
+    }
+  }
+  for (const kind of ["device_offline", "test_alert", "opt_in_confirmation"] as const) {
+    assert(!renderMessage({ ...base, kind, portalNote: true }).includes("portal"), kind);
+  }
 });

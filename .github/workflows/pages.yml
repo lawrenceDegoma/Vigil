@@ -1,11 +1,16 @@
-# Publishes site/ (the public Vigil Alerts program pages: SMS terms, privacy, opt-in) to GitHub Pages.
+# Publishes site/ (the public Vigil Alerts program pages: SMS terms, privacy, opt-in) to GitHub Pages,
+# and the portal (apps/web) under /app/.
 # One-time setup: repository Settings -> Pages -> Source: "GitHub Actions".
+# The portal is built only when the repository variables VIGIL_SUPABASE_URL and
+# VIGIL_SUPABASE_PUBLISHABLE_KEY are set (Settings -> Secrets and variables -> Actions ->
+# Variables). Both end up in the public JavaScript by design; access is enforced by
+# Supabase sign-in and row-level security, not by keeping them hidden.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "apps/web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +32,24 @@ jobs:
       - uses: actions/checkout@v6
       - name: Refuse to publish placeholders
         run: "! grep -rn 'PLACEHOLDER' site/"
+      - uses: actions/setup-node@v7
+        if: ${{ vars.VIGIL_SUPABASE_URL != '' && vars.VIGIL_SUPABASE_PUBLISHABLE_KEY != '' }}
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Build the portal
+        if: ${{ vars.VIGIL_SUPABASE_URL != '' && vars.VIGIL_SUPABASE_PUBLISHABLE_KEY != '' }}
+        working-directory: apps/web
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VIGIL_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VIGIL_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          npm ci --no-fund --no-audit
+          npm test
+          npm run build
+          if grep -rl "VITE_DEV\|Test admin" dist/; then echo "local test login in build" >&2; exit 1; fi
+          mkdir -p ../../site/app && cp -R dist/. ../../site/app/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

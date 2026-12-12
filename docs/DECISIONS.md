@@ -226,3 +226,20 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 - The values were chosen on the clips they are evaluated on, except seizure 2's steadiness, which was measured after 0.65 was chosen.
 - Rules versions: default `8857272c`; the owner's deployed crop config `ae6f48a3`.
 - **Deploy and undo:** `sudo deploy/pi/apply-adr025.sh` (checks the new config with the new code before restarting; `--undo` restores the previous code and config). Rehearsed in a Bookworm container from the Pi's current config.
+
+### ADR-026 — Portal: Google sign-in only, static hosting, texts name the portal instead of linking
+**Status:** accepted by the owner (2026-12-11: Google OAuth only, no links in texts, "Night stand" design; the family member who uses only texts skips the portal).
+**Context.** Phase 4 needs a place to see alerts, watch clips and record what happened. The owner wants to sign in with the Google account already registered in Supabase; one family member uses a Yahoo address and only texts.
+**Decision.**
+- **App:** React + TypeScript + Vite (`apps/web`), mobile first, served by GitHub Pages at `/Vigil/app/`. Routes live in the URL hash, so the static host needs no rewrites. Data is polled every 30 s and when the page becomes visible (no realtime subscription yet).
+- **Sign-in:** Supabase Auth with **Google only** (PKCE). Sign-ups stay disabled; Supabase links a Google identity to an existing user with the same verified email, so invited members get in and nobody else does. A signed-in account with no active membership sees "This Google account isn't on the list".
+- **Authorization unchanged:** RLS, `incident_action`, `set_clip_preserved` and `clip-url` already enforce roles (Phase 3). The portal adds no new privileges. Family members see that the household was texted, not who or when (delivery records stay admin-only).
+- **Texts never carry links.** When `VIGIL_PORTAL_TEXT=yes`, incident alerts and reminders to members who have a Google identity end with "Details and clip in the Vigil portal." Members who never signed in (for example, text-only family) get the text without it. `claim_notifications` returns `portal_user` for this (migration `…1100_portal_users`). `VIGIL_APP_URL` now only sets the CORS origin for `clip-url`.
+- **Public configuration:** the Supabase URL and publishable key are compiled into the page (unavoidable for a browser client). They are kept as GitHub Actions repository variables rather than committed.
+- **Clips** load only on tap (no autoplay in a dark room); signed links last 5 minutes and are fetched again once if they expire mid-view.
+- **Local testing** uses a seeded fake household and a password sign-in that exists only on the dev server; builds refuse it.
+**Consequences.**
+- The portal depends on GitHub Pages and Google sign-in; texts and replies keep working without either.
+- No push updates: an alert appears within about 30 s of being raised, or at once when the page is opened.
+- Screen recording cannot be prevented (DESIGN §7).
+- Tests: 17 unit tests (time, wording, routes), 10 Playwright tests against the local stack (roles in the UI and server-side refusals: anon, outsider, family download/keep), 4 pgTAP tests for `portal_user`, and Deno tests that texts never contain links.

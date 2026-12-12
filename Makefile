@@ -2,7 +2,7 @@
 EDGE := services/edge
 UV   := uv --directory $(EDGE)
 
-.PHONY: check-footage help setup test test-fast lint format typecheck check demo analyze evaluate bench simulate pi-compat clean backend-setup backend-check sms-dry-run
+.PHONY: web-check check-footage help setup test test-fast lint format typecheck check demo analyze evaluate bench simulate pi-compat clean backend-setup backend-check sms-dry-run
 
 help:
 	@echo "setup      install the edge dev environment (uv, Python 3.11)"
@@ -22,6 +22,7 @@ help:
 	@echo "backend-setup  install pinned Supabase CLI + Deno (npm) and start the local stack (Docker)"
 	@echo "backend-check  Deno fmt/lint/type-check + unit tests + pgTAP database tests"
 	@echo "sms-dry-run    end-to-end alert/reminder/offline dry run, mock SMS only (Phase 3 gate)"
+	@echo "web-check      portal (apps/web): typecheck, unit tests, production build"
 
 setup:
 	$(UV) sync --python 3.11 --extra plot
@@ -81,6 +82,10 @@ backend-check:
 
 sms-dry-run:
 	./scripts/sms-dry-run.sh
+
+web-check:
+	cd apps/web && npm ci --no-fund --no-audit && npm run typecheck && npm test && \
+	  VITE_SUPABASE_URL=https://example.invalid VITE_SUPABASE_PUBLISHABLE_KEY=placeholder npx vite build --mode production
 
 clean:
 	rm -rf runs $(EDGE)/.pytest_cache $(EDGE)/.mypy_cache $(EDGE)/.ruff_cache

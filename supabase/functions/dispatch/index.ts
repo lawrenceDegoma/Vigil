@@ -22,7 +22,7 @@ Deno.serve(async (req) => {
   try {
     const report = await dispatch(db, provider, {
       deadlineMs: 20_000,
-      appUrl: Deno.env.get("VIGIL_APP_URL"),
+      portalText: Deno.env.get("VIGIL_PORTAL_TEXT") === "yes",
       replyPrompt: Deno.env.get("SMS_REPLIES_ENABLED") === "yes",
     });
     const pruned = await db.pruneHealth(new Date());

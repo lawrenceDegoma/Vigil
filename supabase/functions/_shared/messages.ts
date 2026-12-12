@@ -3,7 +3,7 @@
 //  * warnings never say a seizure is imminent;
 //  * GSM-7 friendly ASCII where we control the text (non-GSM characters force
 //    UCS-2 and shrink a segment from 160 to 70 characters);
-//  * no phone numbers or video in the body; at most one link.
+//  * no phone numbers, video or links in the body (portal users are told to check the portal).
 
 import type { SignalType } from "./contracts.ts";
 
@@ -28,7 +28,7 @@ export interface MessageContext {
   timezone: string;
   offlineSince: Date | null;
   now: Date;
-  appUrl?: string | null;
+  portalNote?: boolean; // recipient uses the portal: say where the clip is (no link)
   replyPrompt?: boolean; // text replies are set up (ADR-024)
 }
 
@@ -83,9 +83,11 @@ export function localTime(at: Date, now: Date, timezone: string): string {
   return plain(fmt.format(at));
 }
 
-function link(ctx: MessageContext): string {
-  if (!ctx.appUrl || !ctx.incidentId) return "";
-  return ` ${ctx.appUrl.replace(/\/+$/, "")}/incidents/${ctx.incidentId}`;
+/** Texts never carry links; portal users are told where to look instead. */
+export const PORTAL_NOTE = " Details and clip in the Vigil portal.";
+
+function portal(ctx: MessageContext): string {
+  return ctx.portalNote ? PORTAL_NOTE : "";
 }
 
 export function renderMessage(ctx: MessageContext): string {
@@ -103,13 +105,13 @@ export function renderMessage(ctx: MessageContext): string {
         const n = Math.max(1, ctx.round - 1);
         return plain(
           `Vigil reminder ${n}/${ctx.reminderRounds}: ${what} for ${subject} at ${when} ` +
-            `has not been acknowledged.${reply}${link(ctx)}`,
+            `has not been acknowledged.${reply}${portal(ctx)}`,
         );
       }
       const urgent = ctx.severity === "urgent";
       return plain(
         `Vigil${urgent ? " URGENT" : ""}: ${what} seen for ${subject} at ${when} (${device}).` +
-          `${urgent ? " Please check now." : ""}${reply}${link(ctx)}`,
+          `${urgent ? " Please check now." : ""}${reply}${portal(ctx)}`,
       );
     }
     case "device_offline": {

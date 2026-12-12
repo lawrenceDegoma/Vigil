@@ -117,3 +117,16 @@ Deno.test("inline dispatch skips periodic work", async () => {
 Deno.test("backoff schedule", () => {
   assertEquals([1, 2, 3, 4, 5, 9].map(backoffSeconds), [30, 60, 120, 240, 480, 600]);
 });
+
+Deno.test("portal line only for members who use the portal, and only when switched on", async () => {
+  const batch = () => [
+    claimed(1, "+15555550101", { portal_user: true }),
+    claimed(2, "+15555550102", { portal_user: false }),
+  ];
+  for (const portalText of [false, true]) {
+    const db = new FakeDb([batch()]);
+    await dispatch(db, new MockSmsProvider(), { now, periodic: false, portalText, log: quiet });
+    assertEquals(db.completions.get(1)?.body?.includes("Vigil portal"), portalText);
+    assertEquals(db.completions.get(2)?.body?.includes("Vigil portal"), false);
+  }
+});

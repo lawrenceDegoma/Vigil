@@ -22,6 +22,7 @@ export interface ClaimedNotification {
   timezone: string;
   reminder_rounds: number;
   offline_since: Date | null;
+  portal_user?: boolean; // signed in to the portal with Google at least once
 }
 
 export interface Completion {
@@ -42,7 +43,7 @@ export interface EngineDb {
 
 export interface DispatchOptions {
   now?: () => Date;
-  appUrl?: string | null;
+  portalText?: boolean; // mention the portal to members who use it
   replyPrompt?: boolean; // tell people how to reply (ADR-024)
   batchSize?: number;
   deadlineMs?: number;
@@ -97,7 +98,7 @@ export async function dispatch(
         timezone: n.timezone,
         offlineSince: n.offline_since,
         now: now(),
-        appUrl: opts.appUrl,
+        portalNote: opts.portalText === true && n.portal_user === true,
         replyPrompt: opts.replyPrompt,
       });
       const res = await provider.send(n.to_e164, body);

@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
         await dispatch(db, provider, {
           periodic: false,
           deadlineMs: 8_000,
-          appUrl: Deno.env.get("VIGIL_APP_URL"),
+          portalText: Deno.env.get("VIGIL_PORTAL_TEXT") === "yes",
           replyPrompt: Deno.env.get("SMS_REPLIES_ENABLED") === "yes",
         });
       } catch (e) {
