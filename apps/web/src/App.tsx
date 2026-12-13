@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { AccountButton, Disclaimer, MonitorGlyph, useMedia, useNow } from "./components/bits";
+import { Disclaimer, Foot, useMedia, useNow, WIDE } from "./components/bits";
+import { HomeSkeleton } from "./components/Skeletons";
 import type { MonitorState } from "./lib/api";
-import { LIST_DAYS, loadList, loadMe, loadMembers, loadMonitor } from "./lib/api";
+import { loadList, loadMe, loadMembers, loadMonitor } from "./lib/api";
 import type { ListItem, Me, Member } from "./lib/model";
-import { DEVICE_LABEL } from "./lib/model";
 import { href, useRoute } from "./lib/route";
 import { configured, redirectError, supabase } from "./lib/supabase";
 import { AlertPage } from "./screens/Alert";
-import { AlertList, Home, type HouseholdData, monitorSentence } from "./screens/Home";
+import { AlertDays, Home, type HouseholdData, MonitorLink } from "./screens/Home";
 import { MonitorPage } from "./screens/Monitor";
 import { NotOnList, SignIn } from "./screens/SignIn";
 
@@ -64,14 +64,14 @@ export function App() {
   if (!configured) {
     return (
       <main className="page">
-        <h1 className="title" style={{ marginTop: 80 }}>Not configured</h1>
-        <p className="small">This build has no Supabase address. See apps/web/README.md.</p>
+        <h1 className="headline" style={{ marginTop: 80 }}>Not configured</h1>
+        <p className="meta">This build has no Supabase address. See apps/web/README.md.</p>
       </main>
     );
   }
   switch (phase.kind) {
     case "loading":
-      return <main className="page" aria-busy="true"><p className="small" style={{ marginTop: 80 }}>Loading…</p></main>;
+      return <HomeSkeleton />;
     case "signedOut":
       return <SignIn error={phase.error} />;
     case "notOnList":
@@ -79,12 +79,12 @@ export function App() {
     case "failed":
       return (
         <main className="page">
-          <h1 className="title" style={{ marginTop: 80 }}>Couldn’t load Vigil</h1>
-          <p className="small">{phase.message}</p>
-          <button className="btn btn-quiet" style={{ marginTop: 24 }} onClick={() => window.location.reload()}>
-            Try again
-          </button>
-          <Disclaimer />
+          <h1 className="headline" style={{ marginTop: 80 }}>Couldn’t load Vigil</h1>
+          <p className="meta">{phase.message}</p>
+          <div className="stack push" style={{ paddingTop: 40 }}>
+            <button className="btn" onClick={() => window.location.reload()}>Try again</button>
+            <Disclaimer />
+          </div>
         </main>
       );
     case "ready":
@@ -136,27 +136,26 @@ function useHousehold(me: Me) {
 
 function Household({ me }: { me: Me }) {
   const route = useRoute();
-  const wide = useMedia("(min-width: 1000px)");
+  const wide = useMedia(WIDE);
   const { data, error } = useHousehold(me);
 
   if (!data) {
-    return (
-      <main className="page" aria-busy={!error}>
-        <p className={error ? "error" : "small"} style={{ marginTop: 80 }}>{error ?? "Loading…"}</p>
-      </main>
-    );
+    return error
+      ? (
+        <main className="page">
+          <h1 className="headline" style={{ marginTop: 80 }}>Couldn’t load alerts</h1>
+          <p className="meta">{error}</p>
+        </main>
+      )
+      : <HomeSkeleton />;
   }
 
-  const stale = error && (
-    <p className="error" role="status" style={{ padding: "8px 22px", margin: 0 }}>
-      Couldn’t refresh: {error}. Showing what was loaded before.
-    </p>
-  );
+  const stale = error && <p className="error" role="status" style={{ paddingTop: 8 }}>Couldn’t refresh. Showing what was loaded before.</p>;
 
   if (!wide) {
     return (
       <>
-        {stale}
+        {stale && <div style={{ maxWidth: 520, margin: "0 auto", padding: "0 24px" }}>{stale}</div>}
         {route.name === "alert"
           ? <AlertPage key={route.id} id={route.id} data={data} />
           : route.name === "monitor"
@@ -166,51 +165,28 @@ function Household({ me }: { me: Me }) {
     );
   }
 
-  // Wide screens: alerts on the left, the chosen alert (or the monitor) on the right.
+  // Wide screens: the list on the left, the chosen alert (or the monitor) in the middle,
+  // and the answers to an open alert on the right.
   const open = data.list.find((x) => x.incident.status === "open");
   const selected = route.name === "alert" ? route.id : (open ?? data.list[0])?.incident.id;
-  const d = data.monitor.device;
   return (
     <div className="wide">
-      {stale}
-      <header className="wide-header">
-        <div>
-          <a href={href({ name: "home" })} className="brand" style={{ fontSize: 18 }}>Vigil</a>
-          <a href={href({ name: "monitor" })}
-            className={d && (d.status === "offline" || d.status === "degraded") ? "amber" : undefined}
-            style={{ flex: "1 1 360px", minWidth: 0, display: "flex", alignItems: "center", gap: 10, minHeight: 44, fontSize: 16, textDecoration: "none" }}>
-            {d && <MonitorGlyph status={d.status} />}
-            <span style={{ fontWeight: 600 }}>{d ? DEVICE_LABEL[d.status] : "No monitor"}</span>
-            <span className="dim">{monitorSentence(data.monitor, data.now).replace(/^[^,]*, /, "").replace(/\. /g, " · ").replace(/\.$/, "")}</span>
-          </a>
-          <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <span className="dim" style={{ fontSize: 15 }}>
-              {me.displayName} · {me.role}
-            </span>
-            <AccountButton me={me} />
-          </span>
-        </div>
-      </header>
-      <div className="wide-main">
-        <aside>
-          <AlertList data={data} selectedId={route.name === "monitor" ? undefined : selected}
-            heading={`Last ${LIST_DAYS} days`} />
-          <Disclaimer />
-        </aside>
-        {route.name === "monitor"
-          ? <MonitorPage data={data} embedded />
-          : selected
-          ? <AlertPage key={selected} id={selected} data={data} embedded />
-          : (
-            <main className="detail">
-              <h1 className="big" style={{ marginTop: 24 }}>No alerts</h1>
-              <p className="small" style={{ fontSize: 16, marginTop: 12 }}>
-                Nothing in the last {LIST_DAYS} days. When Vigil notices possible seizure-like
-                movement or possible vomiting, it texts the household and the alert appears here.
-              </p>
-            </main>
-          )}
-      </div>
+      <aside className="list">
+        <header className="topbar" style={{ minHeight: 80 }}>
+          <a href={href({ name: "home" })} className="brand">Vigil</a>
+        </header>
+        {stale}
+        <MonitorLink data={data} />
+        <nav aria-label="Alerts" style={{ marginTop: 36 }}>
+          <AlertDays data={data} selectedId={route.name === "monitor" ? undefined : selected} />
+        </nav>
+        <Foot me={me} className="foot push" />
+      </aside>
+      {route.name === "monitor"
+        ? <MonitorPage data={data} wide />
+        : selected
+        ? <AlertPage key={selected} id={selected} data={data} wide />
+        : <main className="record" />}
     </div>
   );
 }

@@ -164,14 +164,6 @@ export const DEVICE_LABEL: Record<DeviceStatus, string> = {
   unknown: "Unknown",
 };
 
-export const DEVICE_MEANING: Record<DeviceStatus, string> = {
-  online: "Checking in; camera and detector ok.",
-  degraded: "Checking in, but the camera or detector isn’t ok. Alerts may be missed.",
-  offline: "No recent check-in. Alerts aren’t working.",
-  maintenance: "Paused on purpose. Nothing is watched and no alerts are sent.",
-  unknown: "No check-in received yet, so Vigil can’t tell.",
-};
-
 /** Degraded and offline are the states that deserve attention (amber). */
 export function deviceAlarming(s: DeviceStatus): boolean {
   return s === "degraded" || s === "offline";

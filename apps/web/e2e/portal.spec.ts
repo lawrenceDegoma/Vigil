@@ -22,10 +22,11 @@ test("someone on no household's list sees the not-on-the-list page", async ({ pa
 test("admin sees the open alert, the clip and the admin-only tools", async ({ page }) => {
   await signInAs(page, "Alex");
   await expect(page.getByText("Nobody is checking yet").first()).toBeVisible();
-  await page.getByRole("link", { name: "Watch the clip first" }).click();
-  await expect(page.getByText(/Alex and Sam were texted at/)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Only admins" })).toBeVisible();
-  await page.getByRole("button", { name: /Watch the clip/ }).click();
+  await page.getByRole("link", { name: "Watch clip" }).click();
+  await expect(page.getByText("Texted Alex and Sam")).toBeVisible();
+  await expect(page.getByRole("switch", { name: /Keep past/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download" })).toBeVisible();
+  await page.getByRole("button", { name: /^Watch/ }).click();
   await expect(page.locator("video")).toBeVisible();
   await expect.poll(() => page.locator("video").evaluate((v: HTMLVideoElement) => v.readyState))
     .toBeGreaterThan(0);
@@ -41,12 +42,12 @@ test("false alarm asks once more before stopping reminders", async ({ page }) =>
 
 test("family member can act and add notes but gets no admin tools", async ({ page }) => {
   await signInAs(page, "Sam");
-  await page.getByRole("link", { name: "Watch the clip first" }).click();
-  await expect(page.getByRole("heading", { name: "Only admins" })).toHaveCount(0);
-  await expect(page.getByText(/Download clip/)).toHaveCount(0);
-  await expect(page.getByText(/Everyone on the alert list was texted/)).toBeVisible();
+  await page.getByRole("link", { name: "Watch clip" }).click();
+  await expect(page.getByText("Texted everyone on the list")).toBeVisible();
+  await expect(page.getByRole("switch", { name: /Keep past/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
   await page.getByRole("button", { name: "I’m checking" }).click();
-  await expect(page.getByText("Sam is checking.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Checking" })).toBeVisible();
   await page.getByLabel("Add a note").fill("On my way to look.");
   await page.getByRole("button", { name: "Save note" }).click();
   await expect(page.getByText("On my way to look.")).toBeVisible();
@@ -57,7 +58,8 @@ test("a handled alert's status can be changed", async ({ page }) => {
   await page.locator("a.row").first().click();
   await page.getByRole("button", { name: "Change status" }).click();
   await page.getByRole("group", { name: "Change status" }).getByRole("button", { name: "Needs review" }).click();
-  await expect(page.getByText(/Alex marked it for review/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Needs review" })).toBeVisible();
+  await expect(page.getByText("marked it for review")).toBeVisible();
 });
 
 test.describe("server-side enforcement (not just hidden buttons)", () => {

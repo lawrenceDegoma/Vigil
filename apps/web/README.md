@@ -1,9 +1,11 @@
 # apps/web — Vigil portal (Phase 4)
 
 Mobile-first React + TypeScript + Vite site for household members: open and past alerts,
-clip playback, acknowledging, notes, and monitor status. Design: "Night stand" (warm black,
-cream text, amber only for things that need attention; a paper-coloured variant follows the
-phone's light mode). Decisions: ADR-026.
+clip playback, acknowledging, notes, and monitor status. Design: "Moonlight" (cool slate at
+night, amber only for things that need attention; a grey-paper variant follows the phone's
+light mode), Newsreader headings with Hanken Grotesk text, each alert shown as a timeline,
+answers in a bar at the bottom of the phone screen. Decisions: ADR-026; research notes in
+`docs/design/portal-design-research.md`.
 
 - **Sign-in:** Google only, through Supabase Auth. Sign-ups are off: a Google account works
   only if its verified address matches a member Supabase already knows (Supabase links the

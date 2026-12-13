@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { clipLinks } from "../lib/api";
 import { mediaLength, secondsBetween } from "../lib/format";
 import type { Clip } from "../lib/model";
+import { PlayIcon } from "./bits";
 
 type State =
   | { kind: "idle" }
@@ -13,9 +14,8 @@ type State =
  * Nothing loads until the button is tapped, so no video lights up a dark room by itself.
  * Links last five minutes; if one expires mid-watch, it is fetched again once.
  */
-export function ClipPlayer({ clip, label = "Watch the clip" }: { clip: Clip; label?: string }) {
+export function ClipPlayer({ clip, label = "Watch" }: { clip: Clip; label?: string }) {
   const [state, setState] = useState<State>({ kind: "idle" });
-  const video = useRef<HTMLVideoElement>(null);
   const length = mediaLength(secondsBetween(clip.startedAt, clip.endedAt));
 
   async function start(index = 0, retried = false) {
@@ -33,7 +33,6 @@ export function ClipPlayer({ clip, label = "Watch the clip" }: { clip: Clip; lab
     return (
       <div className="player">
         <video
-          ref={video}
           key={state.urls[state.index]}
           src={state.urls[state.index]}
           controls
@@ -50,22 +49,17 @@ export function ClipPlayer({ clip, label = "Watch the clip" }: { clip: Clip; lab
             else setState({ kind: "error", message: "The clip didn’t load. Try again." });
           }}
         />
-        <span className="small">
-          {many ? `Part ${state.index + 1} of ${state.urls.length} · ` : ""}
-          {length} in all
-        </span>
+        {many && <span className="dim" style={{ fontSize: 14 }}>Part {state.index + 1} of {state.urls.length}</span>}
       </div>
     );
   }
 
   return (
     <div className="player">
-      <button className="tile-btn" onClick={() => void start()} disabled={state.kind === "loading"}>
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M8 5.5v13l11-6.5z" />
-        </svg>
+      <button className="btn" onClick={() => void start()} disabled={state.kind === "loading"}>
+        <PlayIcon />
         <span className="grow">{state.kind === "loading" ? "Loading…" : label}</span>
-        <span className="meta">{length}</span>
+        <span className="len">{length}</span>
       </button>
       {state.kind === "error" && <p className="error" role="alert">{state.message}</p>}
     </div>

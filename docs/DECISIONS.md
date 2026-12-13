@@ -229,6 +229,7 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 
 ### ADR-026 — Portal: Google sign-in only, static hosting, texts name the portal instead of linking
 **Status:** accepted by the owner (2026-12-11: Google OAuth only, no links in texts, "Night stand" design; the family member who uses only texts skips the portal).
+**Design update (2026-12-12, owner's pick):** "Moonlight" replaces "Night stand": cool slate colours with amber only for what needs someone, Newsreader headings and Hanken Grotesk text (self-hosted, no Google Fonts request), 6 px corners on controls and 2 px on status marks. Each alert reads as a timeline (noticed, texted, clip, replies, notes, next reminder); the answers sit in a bar fixed to the bottom of the phone screen; the list is grouped by day; skeleton bars while loading. Routes, roles and server-side checks are unchanged.
 **Context.** Phase 4 needs a place to see alerts, watch clips and record what happened. The owner wants to sign in with the Google account already registered in Supabase; one family member uses a Yahoo address and only texts.
 **Decision.**
 - **App:** React + TypeScript + Vite (`apps/web`), mobile first, served by GitHub Pages at `/Vigil/app/`. Routes live in the URL hash, so the static host needs no rewrites. Data is polled every 30 s and when the page becomes visible (no realtime subscription yet).

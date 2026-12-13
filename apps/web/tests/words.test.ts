@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Action, Incident, Member, Notice } from "../src/lib/model";
 import { lastStatusAction, signalLabel, TEXT_REPLY_NOTE, visibleNotes } from "../src/lib/model";
-import { actionLine, outcome, reminderLine, textedLine, whoDidIt } from "../src/lib/words";
+import { actionLine, handledBy, nextReminder, textedEntry, whoDidIt } from "../src/lib/words";
 
 const LA = "America/Los_Angeles";
 const members: Member[] = [
@@ -42,15 +42,16 @@ describe("who handled it", () => {
   it("credits text replies", () => {
     const a = action({ note: TEXT_REPLY_NOTE });
     expect(whoDidIt(a, members)).toBe("Sam, by text");
-    expect(outcome(a, members, LA).line).toBe("Sam replied 2 by text at 8:53 am.");
-    expect(actionLine(action({ action: "acknowledged", note: TEXT_REPLY_NOTE }), members).bold)
-      .toBe("Sam replied 1: checking.");
+    expect(handledBy(a, members, LA)).toBe("Sam, by text at 8:53 am");
+    expect(actionLine(action({ action: "acknowledged", note: TEXT_REPLY_NOTE }), members))
+      .toEqual({ bold: "Sam replied 1:", rest: "checking" });
   });
   it("credits portal actions without a channel", () => {
     const a = action({ actorId: "u-alex" });
     expect(whoDidIt(a, members)).toBe("Alex");
-    expect(outcome(a, members, LA).line).toBe("Alex marked it a false alarm at 8:53 am.");
-    expect(outcome(action({ action: "acknowledged" }), members, LA).line).toBe("Sam is checking.");
+    expect(handledBy(a, members, LA)).toBe("Alex at 8:53 am");
+    expect(actionLine(a, members)).toEqual({ bold: "Alex", rest: "marked it a false alarm" });
+    expect(actionLine(action({ action: "acknowledged" }), members)).toEqual({ bold: "Sam", rest: "is checking" });
   });
   it("copes with removed members and system actions", () => {
     expect(whoDidIt(action({ actorId: "gone" }), members)).toBe("A former member");
@@ -80,17 +81,20 @@ describe("texts and reminders", () => {
   });
   it("names who was texted when the admin can see deliveries", () => {
     const n = [notice({}), notice({ id: 2, memberUserId: "u-sam", sentAt: "2026-12-11T16:51:03Z" })];
-    expect(textedLine(incident, n, members, LA)).toBe("Alex and Sam were texted at 8:51 am.");
+    expect(textedEntry(incident, n, members)).toEqual({ at: "2026-12-11T16:51:02Z", text: "Texted Alex and Sam" });
   });
   it("falls back to a general line for family members", () => {
-    expect(textedLine(incident, [], members, LA)).toBe("Everyone on the alert list was texted at 8:51 am.");
+    expect(textedEntry(incident, [], members)).toEqual({ at: incident.alertedAt, text: "Texted everyone on the list" });
+    expect(textedEntry({ ...incident, alertedAt: null }, [], members)).toBeNull();
   });
   it("computes the next reminder from the settings", () => {
     const at = (s: string) => new Date(s);
-    expect(reminderLine(incident, 2, 300, at("2026-12-11T16:53:00Z"))).toBe("Next reminder in 3 min (1 of 2).");
-    expect(reminderLine(incident, 2, 300, at("2026-12-11T16:57:00Z"))).toBe("Next reminder in 4 min (2 of 2).");
-    expect(reminderLine(incident, 2, 300, at("2026-12-11T17:05:00Z"))).toBe("All 2 reminders have been sent.");
-    expect(reminderLine({ ...incident, status: "acknowledged" }, 2, 300, at("2026-12-11T16:53:00Z"))).toBeNull();
-    expect(reminderLine({ ...incident, severity: "warning" }, 2, 300, at("2026-12-11T16:53:00Z"))).toBeNull();
+    expect(nextReminder(incident, 2, 300, at("2026-12-11T16:53:00Z")))
+      .toEqual({ at: "2026-12-11T16:56:00.000Z", round: 1, rounds: 2 });
+    expect(nextReminder(incident, 2, 300, at("2026-12-11T16:57:00Z")))
+      .toEqual({ at: "2026-12-11T17:01:00.000Z", round: 2, rounds: 2 });
+    expect(nextReminder(incident, 2, 300, at("2026-12-11T17:05:00Z"))).toBeNull();
+    expect(nextReminder({ ...incident, status: "acknowledged" }, 2, 300, at("2026-12-11T16:53:00Z"))).toBeNull();
+    expect(nextReminder({ ...incident, severity: "warning" }, 2, 300, at("2026-12-11T16:53:00Z"))).toBeNull();
   });
 });
