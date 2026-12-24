@@ -21,6 +21,7 @@ close to 1, broadband noise scores low.
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 
 import cv2
@@ -29,6 +30,8 @@ import numpy.typing as npt
 
 from vigil_edge.config import WindowConfig
 from vigil_edge.models import FrameFeatures, WindowFeatures
+
+log = logging.getLogger(__name__)
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -293,6 +296,7 @@ class WindowAnalyzer:
     def __init__(self, cfg: WindowConfig) -> None:
         self.cfg = cfg
         self._lock = LocalLock(cfg.lock_band_hz, cfg.lock_energy_share)
+        self._cues_ok = True
         self._buf: deque[FrameFeatures] = deque()
         self._last_emit: float | None = None
 
@@ -367,11 +371,7 @@ class WindowAnalyzer:
                 cfg.cell_hz_tolerance,
             )
 
-        # Local steadiness: only windows with sustained motion can become active.
-        lock, lock_hz = 0.0, 0.0
-        greys = [f.grey_cells for f in frames if f.grey_cells is not None]
-        if sustained and len(greys) == n:
-            lock, lock_hz = self._lock(np.stack(greys).astype(np.float64), fs)
+        lock, lock_hz, slow_part = self._local_cues(frames, sustained, axis_signal, fs)
 
         areas = [f.region_area for f in frames if f.region is not None]
         global_motion = np.array([f.global_motion for f in frames])
@@ -400,5 +400,26 @@ class WindowAnalyzer:
             rhythmic_extent=rhythm_extent,
             lock=lock,
             lock_hz=lock_hz,
-            slow_share=slow_share(axis_signal, fs),
+            slow_share=slow_part,
         )
+
+    def _local_cues(
+        self, frames: list[FrameFeatures], sustained: bool, axis_signal: FloatArray, fs: float
+    ) -> tuple[float, float, float]:
+        """``lock``, its rate and ``slow_share``; zeros (not scratch-like) after a fault.
+
+        ADR-025 alerting does not read these, so a fault here must never end the session.
+        With zeros, ``selector = "lock"`` would use the short onset: it errs towards alerting.
+        """
+        if not self._cues_ok:
+            return 0.0, 0.0, 0.0
+        try:
+            lock, lock_hz = 0.0, 0.0
+            greys = [f.grey_cells for f in frames if f.grey_cells is not None]
+            if sustained and len(greys) == len(frames):  # only such windows can become active
+                lock, lock_hz = self._lock(np.stack(greys).astype(np.float64), fs)
+            return lock, lock_hz, slow_share(axis_signal, fs)
+        except Exception:
+            self._cues_ok = False
+            log.exception("local steadiness cue failed; off until the next session")
+            return 0.0, 0.0, 0.0

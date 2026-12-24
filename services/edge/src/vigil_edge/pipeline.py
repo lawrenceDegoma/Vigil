@@ -7,6 +7,7 @@ receive every intermediate product for logging, overlays, and plots.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -34,6 +35,8 @@ from vigil_edge.preprocess import Preprocessor
 from vigil_edge.profiles import Profile, get_profile
 from vigil_edge.sources.base import FrameSource
 from vigil_edge.windowing import WindowAnalyzer
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,8 +221,7 @@ class Pipeline:
         results = tuple(d.evaluate(window) for d in self.detectors)
         t1 = clock()
         outputs = self.incidents.update(window.t_end, results, window)
-        if self.comparator is not None:
-            outputs.extend(self.comparator.update(window))
+        outputs.extend(self._compare(lambda c: c.update(window)))
         t2 = clock()
         st["detect"] += t1 - t0
         st["incident"] += t2 - t1
@@ -244,9 +246,19 @@ class Pipeline:
     def finish_outputs(self, t: float) -> list[Output]:
         """End of stream: close open incidents and report the comparison in progress."""
         outputs = self.incidents.finish(t)
-        if self.comparator is not None:
-            outputs.extend(self.comparator.finish(t))
+        outputs.extend(self._compare(lambda c: c.finish(t)))
         return outputs
+
+    def _compare(self, step: Callable[[RuleComparator], Sequence[Output]]) -> Sequence[Output]:
+        """Run the log-only comparison. A fault there must never cost an alert or the session."""
+        if self.comparator is None:
+            return []
+        try:
+            return step(self.comparator)
+        except Exception:
+            self.comparator = None
+            log.exception("rule comparison failed; off until the next session, alerting continues")
+            return []
 
     def finish(self) -> PipelineResult:
         self._emit(self.finish_outputs(self.stats.last_ts))

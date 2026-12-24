@@ -42,7 +42,7 @@ from vigil_edge.models import (
 )
 from vigil_edge.motion import MotionFeatureExtractor
 from vigil_edge.outputs import comparison_line, output_to_dict
-from vigil_edge.pipeline import WindowRecord, run_pipeline
+from vigil_edge.pipeline import Pipeline, WindowRecord, run_pipeline
 from vigil_edge.profiles import get_profile
 from vigil_edge.service import EdgeService
 from vigil_edge.sources.synthetic import SyntheticSource, get_scenario
@@ -577,3 +577,75 @@ def test_comparison_clip_only_when_asked(tmp_path: Path) -> None:
     rig.advance_to(41)
     [rec] = rig.clips()
     assert rec.kind == "shadow"
+
+
+# --------------------------------------------------------------------------- fault isolation
+
+
+def uneven_window(i: int) -> WindowFeatures:
+    t = 5.0 + 0.5 * i
+    return replace(CONVULSING_WINDOW, t_start=t - 5.0, t_end=t, periodicity=0.4)
+
+
+def incident_events(pipeline: Pipeline, i: int) -> list[IncidentEvent]:
+    outputs = pipeline._handle_window(uneven_window(i))
+    return [o for o in outputs if isinstance(o, IncidentEvent)]
+
+
+def test_a_fault_in_the_comparison_never_costs_an_alert(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    healthy = Pipeline(VigilConfig(), (320, 180), FS)
+    opening = next(i for i in range(80) if incident_events(healthy, i))
+
+    def broken(_self: RuleComparator, _window: WindowFeatures) -> list[Output]:
+        raise RuntimeError("comparison bug")
+
+    # The comparison fails on the very window that opens the incident.
+    pipeline = Pipeline(VigilConfig(), (320, 180), FS)
+    assert not any(incident_events(pipeline, i) for i in range(opening))
+    monkeypatch.setattr(RuleComparator, "update", broken)
+    [event] = incident_events(pipeline, opening)
+    assert event.event_type is IncidentEventType.OPENED
+    assert pipeline.comparator is None  # off, and later windows still work
+    incident_events(pipeline, opening + 1)
+    assert sum("rule comparison failed" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_a_fault_when_closing_the_comparison_still_closes_incidents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipeline = Pipeline(VigilConfig(), (320, 180), FS)
+    assert any(incident_events(pipeline, i) for i in range(60))
+
+    def broken(_self: RuleComparator, _t: float) -> list[Output]:
+        raise RuntimeError("comparison bug")
+
+    monkeypatch.setattr(RuleComparator, "finish", broken)
+    assert any(isinstance(o, IncidentEvent) for o in pipeline.finish_outputs(35.0))
+
+
+def test_a_fault_in_the_new_cues_leaves_the_window_unchanged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def run() -> list[WindowFeatures]:
+        analyzer = WindowAnalyzer(WindowConfig())
+        out = []
+        for i in range(120):
+            f = replace(
+                frame_features(i / FS, motion_fraction=0.05 + 0.01 * (i % 3)),
+                grey_cells=np.full((ROWS, COLS), float(i % 5), dtype=np.float32),
+            )
+            w = analyzer.push(f)
+            if w is not None:
+                out.append(replace(w, lock=0.0, lock_hz=0.0, slow_share=0.0))
+        return out
+
+    expected = run()
+
+    def broken(*_args: object) -> tuple[float, float]:
+        raise RuntimeError("cue bug")
+
+    monkeypatch.setattr(LocalLock, "__call__", broken)
+    assert run() == expected and expected
+    assert sum("local steadiness cue failed" in r.getMessage() for r in caplog.records) == 1
