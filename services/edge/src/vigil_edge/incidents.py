@@ -10,6 +10,9 @@ Per detector:
   (measured from its estimated onset) with at least ``min_active_ratio`` of
   its windows active. Too few *strong* windows: it must last the detector's
   longer ``weak_onset_seconds``, and a ``HeldDetection`` records the wait.
+  A detector may also allow the short onset on *recent* evidence: enough strong
+  active windows within its last ``recent_seconds`` (a steady movement that turns
+  into an uneven one). This can only make a confirmation earlier.
 * **Shadow mode.** Confirmation emits a ``ShadowDetection`` only.
 * **Alert mode.** Confirmation opens an incident, or resumes the previous one
   if the new onset falls within the merge window (``merge_gap_seconds`` for
@@ -29,12 +32,14 @@ warning so recovery returns to plain monitoring.
 from __future__ import annotations
 
 import uuid
+from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from vigil_edge.config import IncidentConfig
 from vigil_edge.detectors.base import Detector
 from vigil_edge.models import (
+    ComparisonDetection,
     DetectionResult,
     DetectorMode,
     HeldDetection,
@@ -42,6 +47,7 @@ from vigil_edge.models import (
     IncidentEvent,
     IncidentEventType,
     MonitorState,
+    RuleComparison,
     Severity,
     ShadowDetection,
     StateChange,
@@ -49,7 +55,14 @@ from vigil_edge.models import (
 )
 from vigil_edge.profiles import Profile
 
-Output = IncidentEvent | StateChange | ShadowDetection | HeldDetection
+Output = (
+    IncidentEvent
+    | StateChange
+    | ShadowDetection
+    | HeldDetection
+    | ComparisonDetection
+    | RuleComparison
+)
 
 
 def _uuid() -> str:
@@ -66,6 +79,20 @@ class _Candidate:
     peak: float = 0.0
     confirmed: bool = False
     held: bool = False  # its HeldDetection was emitted
+    strong_times: deque[float] = field(default_factory=deque)  # recent strong active windows
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateView:
+    """Read-only snapshot of a detector's current candidate (for logging)."""
+
+    onset: float
+    last_active: float
+    windows: int
+    active_windows: int
+    strong_windows: int
+    peak: float
+    confirmed: bool
 
 
 @dataclass(slots=True)
@@ -108,6 +135,17 @@ class IncidentStateMachine:
     def incidents(self) -> list[Incident]:
         out = [i for t in self._tracks.values() for i in t.history]
         return sorted(out, key=lambda i: i.opened_at)
+
+    def candidate(self, detector: str) -> CandidateView | None:
+        """The detector's current candidate, if it has one."""
+        track = self._tracks.get(detector)
+        c = track.candidate if track is not None else None
+        if c is None:
+            return None
+        return CandidateView(
+            c.onset, c.last_active, c.windows, c.active_windows, c.strong_windows, c.peak,
+            c.confirmed,
+        )  # fmt: skip
 
     def update(
         self, t: float, results: Sequence[DetectionResult], window: WindowFeatures | None = None
@@ -158,6 +196,8 @@ class IncidentStateMachine:
             cand.active_windows += 1
             cand.strong_windows += int(r.strong)
             cand.peak = max(cand.peak, r.score)
+            if r.strong and det.recent_min_windows > 0:
+                cand.strong_times.append(t)
         if cand is None:
             return []
         cand.windows += 1
@@ -171,8 +211,15 @@ class IncidentStateMachine:
         lasted = t - cand.onset
         ratio = cand.active_windows / cand.windows
         strong_share = cand.strong_windows / cand.active_windows
+        recent = False
+        if det.recent_min_windows > 0:
+            while cand.strong_times and cand.strong_times[0] <= t - det.recent_seconds:
+                cand.strong_times.popleft()
+            recent = len(cand.strong_times) >= det.recent_min_windows
         needed = (
-            det.onset_seconds if strong_share >= det.strong_min_share else det.weak_onset_seconds
+            det.onset_seconds
+            if strong_share >= det.strong_min_share or recent
+            else det.weak_onset_seconds
         )
         if ratio < det.min_active_ratio:
             return []

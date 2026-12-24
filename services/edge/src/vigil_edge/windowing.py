@@ -33,6 +33,11 @@ from vigil_edge.models import FrameFeatures, WindowFeatures
 FloatArray = npt.NDArray[np.float64]
 
 _DC_CUTOFF_HZ = 0.2
+_SLOW_SHARE_BAND_HZ = (0.15, 7.0)
+_SLOW_SPLIT_HZ = 1.0
+_LOCK_BOX = 5  # a spot is 5 x 5 cells
+_LOCK_MIN_HZ = 1.0  # oscillation energy is counted from here up
+_LOCK_MIN_FRAMES = 16
 
 
 def spectral_concentration(
@@ -173,11 +178,121 @@ def reversal_rate(signal: FloatArray, duration: float) -> float:
     return float(np.count_nonzero(np.diff(signs))) / duration
 
 
+def slow_share(signal: FloatArray, sample_rate: float) -> float:
+    """Share of the signal's power between 0.15 and 7 Hz that lies below 1 Hz."""
+    n = signal.size
+    if n < _LOCK_MIN_FRAMES or sample_rate <= 0:
+        return 0.0
+    t = np.arange(n, dtype=np.float64)
+    slope, intercept = np.polyfit(t, signal, 1)
+    x = (signal - (slope * t + intercept)) * np.hanning(n)
+    n_fft = _lock_fft_size(n)
+    power = np.abs(np.fft.rfft(x, n_fft)) ** 2
+    freqs = np.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
+    lo, hi = _SLOW_SHARE_BAND_HZ
+    total = float(power[(freqs >= lo) & (freqs <= hi)].sum())
+    if total <= 0:
+        return 0.0
+    return float(power[(freqs >= lo) & (freqs < _SLOW_SPLIT_HZ)].sum()) / total
+
+
+def _lock_fft_size(n: int) -> int:
+    return 256 if n <= 128 else 1 << int(np.ceil(np.log2(n * 2)))
+
+
+def _box_sum(p: FloatArray, k: int) -> FloatArray:
+    """k x k box sum over the last two axes (zero border)."""
+    r = k // 2
+    pad = np.pad(p, ((0, 0), (r + 1, r), (r + 1, r)))
+    c = pad.cumsum(axis=1).cumsum(axis=2)
+    out: FloatArray = c[:, k:, k:] - c[:, :-k, k:] - c[:, k:, :-k] + c[:, :-k, :-k]
+    return out
+
+
+class LocalLock:
+    """Steadiness of the steadiest small spot in the picture.
+
+    Input: time x rows x columns grey-level cell means (frame median removed). Each cell
+    is detrended (quadratic) and Hann-windowed. For every 5 x 5 spot: the share of its
+    power at or above 1 Hz that lies within one spectral lobe of its strongest rate in
+    ``band``. The result is the highest share among spots holding at least ``min_energy``
+    of the whole picture's oscillation energy, and that spot's rate.
+
+    A cell's energy is known without its spectrum (Parseval, minus the few bins below
+    1 Hz), so full spectra are computed only around the spots that can win. This gives
+    the same value as transforming every cell (tested) at about half the cost.
+    """
+
+    def __init__(self, band: tuple[float, float], min_energy: float) -> None:
+        self.band = band
+        self.min_energy = min_energy
+        self._plans: dict[tuple[int, int, int], tuple[FloatArray, npt.NDArray[np.complex128]]] = {}
+
+    def _plan(
+        self, n: int, n_fft: int, n_low: int
+    ) -> tuple[FloatArray, npt.NDArray[np.complex128]]:
+        key = (n, n_fft, n_low)
+        plan = self._plans.get(key)
+        if plan is None:
+            if len(self._plans) >= 16:  # frame counts vary by a frame or two; stay bounded
+                self._plans.clear()
+            t = np.linspace(-1.0, 1.0, n)
+            design = np.stack([np.ones(n), t, t * t], axis=1)
+            # Quadratic detrend and Hann window as one n x n matrix.
+            proj = np.hanning(n)[:, None] * (np.eye(n) - design @ np.linalg.pinv(design))
+            bins = np.concatenate([np.arange(n_low), [n_fft // 2]])
+            basis = np.exp(-2j * np.pi * np.outer(bins, np.arange(n)) / n_fft)
+            plan = self._plans[key] = (proj, basis)
+        return plan
+
+    def __call__(self, cells: FloatArray, sample_rate: float) -> tuple[float, float]:
+        """Return (lock 0..1, rate in Hz of the locked spot)."""
+        n, rows, cols = cells.shape
+        if n < _LOCK_MIN_FRAMES or sample_rate <= 0:
+            return 0.0, 0.0
+        n_fft = _lock_fft_size(n)
+        freqs = np.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
+        keep = freqs >= _LOCK_MIN_HZ
+        n_low = int(np.count_nonzero(~keep))
+        f = freqs[keep]
+        idx = np.flatnonzero((f >= self.band[0]) & (f <= self.band[1]))
+        if idx.size == 0 or n_low == 0 or n_low > n_fft // 2:
+            return 0.0, 0.0
+        proj, basis = self._plan(n, n_fft, n_low)
+        xp = proj @ cells.reshape(n, -1)
+        few = np.abs(basis @ xp) ** 2  # bins below 1 Hz, then the Nyquist bin, per cell
+        half = 0.5 * (n_fft * np.einsum("ij,ij->j", xp, xp) + few[0] + few[-1])
+        cell_total = np.maximum(half - few[:n_low].sum(axis=0), 0.0).reshape(1, rows, cols)
+        energy = float(cell_total.sum())
+        if energy <= 0:
+            return 0.0, 0.0
+        total = _box_sum(cell_total, _LOCK_BOX)[0]
+        eligible = total >= self.min_energy * energy
+        if not eligible.any():
+            return 0.0, 0.0
+        # Spectra are needed for every cell inside an eligible spot.
+        need = _box_sum(eligible[None].astype(np.float64)[:, ::-1, ::-1], _LOCK_BOX)[0]
+        needed = np.flatnonzero(need[::-1, ::-1].reshape(-1) > 0.5)
+        spec = np.fft.rfft(np.ascontiguousarray(xp[:, needed].T), n_fft, axis=1)
+        power = np.zeros((f.size, rows * cols))
+        power[:, needed] = (np.abs(spec) ** 2).T[keep]
+        spots = _box_sum(power.reshape(-1, rows, cols), _LOCK_BOX)
+        rr, cc = np.nonzero(eligible)
+        so = spots[:, rr, cc]  # rates x eligible spots
+        peak_hz = f[idx[np.argmax(so[idx], axis=0)]]
+        half_lobe = 2.0 * sample_rate / n
+        near = np.abs(f[:, None] - peak_hz[None, :]) <= half_lobe + 1e-9
+        ratio = (so * near).sum(axis=0) / np.maximum(total[rr, cc], 1e-30)
+        best = int(np.argmax(ratio))
+        return float(min(1.0, ratio[best])), float(peak_hz[best])
+
+
 class WindowAnalyzer:
     """Accumulates frame features and emits a ``WindowFeatures`` every step."""
 
     def __init__(self, cfg: WindowConfig) -> None:
         self.cfg = cfg
+        self._lock = LocalLock(cfg.lock_band_hz, cfg.lock_energy_share)
         self._buf: deque[FrameFeatures] = deque()
         self._last_emit: float | None = None
 
@@ -252,6 +367,12 @@ class WindowAnalyzer:
                 cfg.cell_hz_tolerance,
             )
 
+        # Local steadiness: only windows with sustained motion can become active.
+        lock, lock_hz = 0.0, 0.0
+        greys = [f.grey_cells for f in frames if f.grey_cells is not None]
+        if sustained and len(greys) == n:
+            lock, lock_hz = self._lock(np.stack(greys).astype(np.float64), fs)
+
         areas = [f.region_area for f in frames if f.region is not None]
         global_motion = np.array([f.global_motion for f in frames])
 
@@ -277,4 +398,7 @@ class WindowAnalyzer:
             rhythmic_cells=rhythm_cells,
             rhythmic_clusters=rhythm_clusters,
             rhythmic_extent=rhythm_extent,
+            lock=lock,
+            lock_hz=lock_hz,
+            slow_share=slow_share(axis_signal, fs),
         )

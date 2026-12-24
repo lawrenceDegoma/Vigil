@@ -12,11 +12,13 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from vigil_edge.comparison import RuleComparator
 from vigil_edge.config import VigilConfig
 from vigil_edge.detectors import Detector, build_detectors
 from vigil_edge.incidents import IncidentStateMachine, Output
 from vigil_edge.models import (
     DetectionResult,
+    DetectorMode,
     Frame,
     FrameFeatures,
     Image,
@@ -158,6 +160,13 @@ class Pipeline:
             config.rule_version,
             **kwargs,
         )
+        # Silent rule comparison beside the alerting rule (log only; comparison.py).
+        conv = config.detectors.convulsion
+        self.comparator: RuleComparator | None = (
+            RuleComparator(config, self.profile)
+            if conv.compare and conv.mode is not DetectorMode.OFF and detectors is None
+            else None
+        )
         self.observers = list(observers)
         self.stats = PipelineStats()
         self._keep = keep_history
@@ -209,6 +218,8 @@ class Pipeline:
         results = tuple(d.evaluate(window) for d in self.detectors)
         t1 = clock()
         outputs = self.incidents.update(window.t_end, results, window)
+        if self.comparator is not None:
+            outputs.extend(self.comparator.update(window))
         t2 = clock()
         st["detect"] += t1 - t0
         st["incident"] += t2 - t1
@@ -230,8 +241,15 @@ class Pipeline:
             for obs in self.observers:
                 obs.on_output(out)
 
+    def finish_outputs(self, t: float) -> list[Output]:
+        """End of stream: close open incidents and report the comparison in progress."""
+        outputs = self.incidents.finish(t)
+        if self.comparator is not None:
+            outputs.extend(self.comparator.finish(t))
+        return outputs
+
     def finish(self) -> PipelineResult:
-        self._emit(self.incidents.finish(self.stats.last_ts))
+        self._emit(self.finish_outputs(self.stats.last_ts))
         for obs in self.observers:
             obs.close()
         return PipelineResult(

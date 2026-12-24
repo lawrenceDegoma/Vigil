@@ -65,6 +65,23 @@ class MotionFeatureExtractor:
         self._prev_brightness = 0.0
         self._history: deque[tuple[float, Image, float]] = deque()
         self.last_debug: MotionDebug | None = None
+        # Grey-level cell grid for the local steadiness cue: whole cells only.
+        self._lock_grid: tuple[int, int, int] | None = None  # cell px, columns, rows
+        if cfg.lock_columns > 0 and not cfg.stabilize:
+            cell = max(2, round(w / cfg.lock_columns))
+            if w // cell >= 8 and h // cell >= 8:
+                self._lock_grid = (cell, w // cell, h // cell)
+
+    def _grey_cells(self, gray: Image) -> npt.NDArray[np.float32] | None:
+        """Mean grey per cell minus the frame's median cell (removes exposure steps)."""
+        if self._lock_grid is None:
+            return None
+        cell, cols, rows = self._lock_grid
+        grid = cv2.resize(
+            gray[: rows * cell, : cols * cell], (cols, rows), interpolation=cv2.INTER_AREA
+        ).astype(np.float32)
+        centred: npt.NDArray[np.float32] = grid - np.float32(np.median(grid))
+        return centred
 
     def reset(self) -> None:
         self._prev = None
@@ -260,4 +277,5 @@ class MotionFeatureExtractor:
             region_area=region_area,
             cells=cells,
             aspect=self.size[1] / self.size[0],
+            grey_cells=self._grey_cells(gray),
         )

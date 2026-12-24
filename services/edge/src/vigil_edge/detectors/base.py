@@ -36,6 +36,10 @@ class Detector(ABC):
         # candidate must last ``weak_onset_seconds``. Defaults keep one tier.
         self.weak_onset_seconds = onset_seconds
         self.strong_min_share = 0.0
+        # Recent evidence: the short onset also applies once this many strong active
+        # windows ended within the last ``recent_seconds``. 0 disables.
+        self.recent_seconds = 0.0
+        self.recent_min_windows = 0
 
     @abstractmethod
     def score(self, window: WindowFeatures) -> tuple[float, tuple[str, ...], dict[str, float]]:

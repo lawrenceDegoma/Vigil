@@ -16,9 +16,11 @@ from vigil_edge import __version__
 from vigil_edge.config import config_to_dict
 from vigil_edge.incidents import Output
 from vigil_edge.models import (
+    ComparisonDetection,
     FrameFeatures,
     HeldDetection,
     IncidentEvent,
+    RuleComparison,
     ShadowDetection,
     StateChange,
     WindowFeatures,
@@ -86,7 +88,43 @@ def output_to_dict(out: Output) -> dict[str, Any]:
             "strong_share": round(out.strong_share, 3),
             "peak_score": round(out.peak_score, 4),
         }
+    if isinstance(out, ComparisonDetection):
+        return {
+            "kind": "comparison_detection",
+            "at": round(out.at, 3),
+            "detector": out.detector,
+            "signal_type": out.signal_type.value,
+            "rule": out.rule,
+            "started_at": round(out.started_at, 3),
+            "peak_score": round(out.peak_score, 4),
+        }
+    if isinstance(out, RuleComparison):
+        return {
+            "kind": "rule_comparison",
+            "at": round(out.at, 3),
+            "detector": out.detector,
+            "signal_type": out.signal_type.value,
+            "started_at": round(out.started_at, 3),
+            "lasted": round(out.lasted, 3),
+            "windows": out.windows,
+            "active_windows": out.active_windows,
+            "verdicts": dict(out.verdicts),
+            "stats": dict(out.stats),
+        }
     raise TypeError(type(out))
+
+
+def comparison_line(out: RuleComparison) -> str:
+    """One numeric line: when each rule would have alerted (seconds after the onset)."""
+    verdicts = " ".join(
+        f"{name}={'none' if v is None else format(v, '.1f') + 's'}"
+        for name, v in out.verdicts.items()
+    )
+    stats = " ".join(f"{k}={v:g}" for k, v in out.stats.items())
+    return (
+        f"rule comparison (log only): {out.signal_type.value} lasted={out.lasted:.1f}s "
+        f"windows={out.active_windows}/{out.windows} would alert after: {verdicts} | {stats}"
+    )
 
 
 class EventsJsonlWriter(NullObserver):
@@ -104,7 +142,9 @@ class EventsJsonlWriter(NullObserver):
 
 _WINDOW_FIELDS = [f.name for f in fields(WindowFeatures)]
 _FRAME_FIELDS = [
-    f.name for f in fields(FrameFeatures) if f.name not in ("centroid", "region", "cells")
+    f.name
+    for f in fields(FrameFeatures)
+    if f.name not in ("centroid", "region", "cells", "grey_cells")
 ]
 
 
@@ -182,6 +222,14 @@ class ConsoleReporter(NullObserver):
         elif isinstance(output, HeldDetection):
             print(
                 f"[{at}] held_detection   {d['signal_type']} looks steady, waiting longer "
+                f"onset≈{fmt_time(d['started_at'])}",
+                file=self._out,
+            )
+        elif isinstance(output, RuleComparison):
+            print(f"[{at}] {comparison_line(output)}", file=self._out)
+        elif isinstance(output, ComparisonDetection):
+            print(
+                f"[{at}] comparison       rule {output.rule!r} would alert here (log only) "
                 f"onset≈{fmt_time(d['started_at'])}",
                 file=self._out,
             )

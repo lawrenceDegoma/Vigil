@@ -32,6 +32,7 @@ flow_width = 160     # optical-flow resolution (CPU cost control on the Pi)
 min_region_area = 0.0004
 slow_lag_seconds = 0.25   # lagged difference for slow movements; 0 disables
 grid = [32, 16]           # per-cell motion grid (columns, rows) for the rhythm's spatial spread
+lock_columns = 48         # grey-level cells across the width for the local steadiness cue; 0 disables
 
 [window]
 seconds = 5.0
@@ -42,6 +43,8 @@ low_band_hz = [0.4, 1.2]   # slow band for retching-like motion
 cell_min_activity = 0.02   # a grid cell must move this much (mean fraction) to count
 cell_periodicity = 0.3     # ... with a rhythm this clear
 cell_hz_tolerance = 0.75   # ... at the window's dominant frequency (+/- Hz)
+lock_band_hz = [2.8, 5.5]  # rate band of a scratching limb, for the local steadiness cue
+lock_energy_share = 0.15   # a spot must hold this share of the picture's oscillation energy
 
 [detectors.convulsion]
 mode = "alert"             # off | shadow | alert
@@ -62,6 +65,13 @@ slow_rhythm_min_periodicity = 0.3
 steady_rhythm = 0.65          # a window this periodic (0..1) is steady, like scratching (ADR-025)
 uneven_min_share = 0.5        # share of active windows that must be uneven to alert at onset_seconds
 steady_onset_seconds = 40.0   # otherwise wait this long (steady motion is delayed, never ignored)
+selector = "periodicity"      # cue that calls a window steady: "periodicity" (ADR-025) | "lock" (not evaluated for alerting; needs an ADR)
+lock_steady = 0.7             # "lock": steadiest small spot this locked (0..1) is scratch-like
+slow_share_max = 0.3          # "lock": this much of the motion slower than 1 Hz is scratch-like
+recent_seconds = 15.0         # "lock": short onset also on recent evidence within this time; 0 disables
+recent_min_share = 0.5        # ... when this share of those windows was active and not scratch-like
+compare = true                # log (never alert, never export) when the other rules would have alerted
+compare_report_seconds = 12.0 # one log line per candidate that lasted this long
 
 [detectors.vomiting]       # EXPERIMENTAL — shadow mode by default (ADR-005)
 mode = "shadow"
@@ -90,6 +100,7 @@ pre_event_seconds = 30.0
 post_event_seconds = 120.0
 max_clip_seconds = 600.0   # longer episodes continue in a new clip
 record_shadow = true       # short clips for shadow detections, for review
+record_comparison = false  # short clips when only a comparison rule would have alerted (uses disk)
 retention_days = 30        # ordinary clips expire; admin-preserved clips are kept
 disk_quota_gb = 8.0        # oldest unpreserved clips deleted beyond this
 min_free_gb = 2.0          # keep this much free on the data volume
@@ -117,6 +128,9 @@ camera_stall_seconds = 5.0
 reconnect_min_seconds = 1.0
 reconnect_max_seconds = 60.0
 outbox_max_rows = 20000
+window_log = false          # local numeric log of window features (no pictures, never uploaded)
+window_log_max_mb = 200     # oldest days are deleted beyond this
+window_log_min_activity = 0.0005  # only windows with at least this mean moving fraction
 
 [cloud]                    # Phase 3: deliver incident events + heartbeats to the backend
 enabled = false

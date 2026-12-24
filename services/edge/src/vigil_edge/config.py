@@ -92,8 +92,14 @@ class MotionConfig:
     # Coarse grid (columns, rows) of per-cell motion, used to measure how far apart
     # the rhythmically moving parts are (one leg vs several limbs). DETECTION §5.6.
     grid: tuple[int, int] = (32, 16)
+    # Cells across the frame width for the grey-level cell signal behind the local
+    # steadiness cue (window ``lock``); 48 gives 8 px cells at width 384. 0 disables.
+    # Not computed with ``stabilize`` (cells are not registered across a moving camera).
+    lock_columns: int = 48
 
     def __post_init__(self) -> None:
+        if self.lock_columns != 0 and not (16 <= self.lock_columns <= 96):
+            raise ConfigError("motion.lock_columns must be 0 or within [16, 96]")
         if not (4 <= self.grid[0] <= 64 and 2 <= self.grid[1] <= 64):
             raise ConfigError("motion.grid must be [4..64 columns, 2..64 rows]")
         if not (0.0 <= self.slow_lag_seconds <= 2.0):
@@ -117,8 +123,15 @@ class WindowConfig:
     cell_min_activity: float = 0.02
     cell_periodicity: float = 0.3
     cell_hz_tolerance: float = 0.75
+    # Local steadiness cue ``lock``: rate band of a scratching limb, and the share of the
+    # picture's oscillation energy a spot (5 x 5 cells) must hold to count.
+    lock_band_hz: Range = (2.8, 5.5)
+    lock_energy_share: float = 0.15
 
     def __post_init__(self) -> None:
+        _check_range("window.lock_band_hz", self.lock_band_hz)
+        if not (0.0 < self.lock_energy_share < 1.0):
+            raise ConfigError("window.lock_energy_share must be within (0, 1)")
         if not (0.0 < self.cell_min_activity < 1.0 and 0.0 < self.cell_periodicity <= 1.0):
             raise ConfigError("window.cell_min_activity / cell_periodicity must be within (0, 1)")
         if not (0.1 <= self.cell_hz_tolerance <= 3.0):
@@ -162,9 +175,39 @@ class ConvulsionConfig:
     steady_rhythm: float = 0.65
     uneven_min_share: float = 0.5
     steady_onset_seconds: float = 40.0
+    # Which cue decides between the two onsets. "periodicity": steady_rhythm (ADR-025,
+    # the only evaluated alerting rule). "lock": a window is scratch-like when its
+    # steadiest spot is locked (lock >= lock_steady) or the motion is mostly slow
+    # (slow_share >= slow_share_max); with "lock" the short onset also opens when at
+    # least recent_min_share of the windows in the last recent_seconds were active and
+    # not scratch-like (a scratch that runs into an episode). Changing this needs an ADR.
+    selector: str = "periodicity"
+    lock_steady: float = 0.7
+    slow_share_max: float = 0.3
+    recent_seconds: float = 15.0
+    recent_min_share: float = 0.5
+    # Silent comparison (never alerts, never exported): the other confirmation rules
+    # ("lock", and "fixed25" = 25 s for all motion with a 1.8 Hz slow limit, ADR-023) are
+    # run on the same windows, and one log line is written for every candidate that
+    # lasted compare_report_seconds, saying when each rule would have alerted.
+    compare: bool = True
+    compare_report_seconds: float = 12.0
 
     def __post_init__(self) -> None:
         _validate_detector("convulsion", self.threshold, self.onset_seconds, self.min_active_ratio)
+        if self.selector not in ("periodicity", "lock"):
+            raise ConfigError('detectors.convulsion.selector must be "periodicity" or "lock"')
+        if not (0.0 < self.lock_steady <= 1.0 and 0.0 < self.slow_share_max <= 1.0):
+            raise ConfigError(
+                "detectors.convulsion.lock_steady and slow_share_max must be within (0, 1]"
+            )
+        if not (0.0 <= self.recent_seconds <= 120.0 and 0.0 < self.recent_min_share <= 1.0):
+            raise ConfigError(
+                "detectors.convulsion.recent_seconds must be within [0, 120] and "
+                "recent_min_share within (0, 1]"
+            )
+        if not (1.0 <= self.compare_report_seconds <= 600.0):
+            raise ConfigError("detectors.convulsion.compare_report_seconds must be in [1, 600]")
         for name in ("active_ratio_ramp", "activity_ramp", "flow_ramp", "periodicity_ramp"):
             _check_range(f"detectors.convulsion.{name}", getattr(self, name))
         if not (0.0 <= self.rhythm_floor <= 1.0):
@@ -247,6 +290,8 @@ class RecordingConfig:
     post_event_seconds: float = 120.0
     max_clip_seconds: float = 600.0  # longer episodes continue in a new clip
     record_shadow: bool = True  # short clips for shadow detections (to review them)
+    # Short clips when only a comparison rule would have alerted (convulsion.compare).
+    record_comparison: bool = False
     retention_days: int = 30
     disk_quota_gb: float = 8.0  # clips beyond this are deleted oldest-unpreserved-first
     min_free_gb: float = 2.0  # keep at least this much free on the data volume
@@ -321,8 +366,18 @@ class ServiceConfig:
     reconnect_min_seconds: float = 1.0
     reconnect_max_seconds: float = 60.0
     outbox_max_rows: int = 20000
+    # Local numeric log of window features (no pictures; never uploaded), to review an
+    # event that raised no alert. One JSON line per window whose mean moving fraction
+    # reaches window_log_min_activity; oldest days are deleted beyond window_log_max_mb.
+    window_log: bool = False
+    window_log_max_mb: int = 200
+    window_log_min_activity: float = 0.0005
 
     def __post_init__(self) -> None:
+        if not (1 <= self.window_log_max_mb <= 10000):
+            raise ConfigError("service.window_log_max_mb must be within [1, 10000]")
+        if not (0.0 <= self.window_log_min_activity < 1.0):
+            raise ConfigError("service.window_log_min_activity must be within [0, 1)")
         if not self.device_id or len(self.device_id) > 64:
             raise ConfigError("service.device_id must be 1-64 characters")
         if self.heartbeat_seconds < 5 or self.housekeeping_seconds < 10:
@@ -366,6 +421,20 @@ class CloudConfig:
             raise ConfigError("cloud.max_upload_mb must be within [1, 50]")
 
 
+_COMPARE_ONLY = ("compare", "compare_report_seconds")
+_LOCK_ONLY = {
+    "convulsion": (
+        "selector",
+        "lock_steady",
+        "slow_share_max",
+        "recent_seconds",
+        "recent_min_share",
+    ),
+    "motion": ("lock_columns",),
+    "window": ("lock_band_hz", "lock_energy_share"),
+}
+
+
 @dataclass(frozen=True)
 class VigilConfig:
     subject: SubjectConfig = field(default_factory=SubjectConfig)
@@ -397,6 +466,18 @@ class VigilConfig:
         """Rule-set version plus a hash of every detection-relevant setting."""
         ignored = ("subject", "recording", "camera", "service", "cloud")
         relevant = {k: v for k, v in config_to_dict(self).items() if k not in ignored}
+        # Settings that cannot change an alert stay out of the hash, so the same alerting
+        # rules keep the same version: the comparison is log-only, and the lock cue is
+        # read by alerting only with selector = "lock".
+        conv = relevant["detectors"]["convulsion"]
+        for key in _COMPARE_ONLY:
+            conv.pop(key)
+        if conv["selector"] == "periodicity":
+            for key in _LOCK_ONLY["convulsion"]:
+                conv.pop(key)
+            for section in ("motion", "window"):
+                for key in _LOCK_ONLY[section]:
+                    relevant[section].pop(key)
         digest = hashlib.sha256(json.dumps(relevant, sort_keys=True).encode()).hexdigest()
         return f"{RULES_VERSION}+{digest[:8]}"
 

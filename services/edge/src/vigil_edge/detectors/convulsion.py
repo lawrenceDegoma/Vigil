@@ -10,7 +10,9 @@ score but is not strictly required, because tonic or irregular clonic phases
 may not be cleanly periodic. Sustained duration is enforced downstream by the
 incident state machine (``onset_seconds``), which is what separates brief
 scratching or shaking-off from a sustained episode. Steady, almost mechanical
-motion (like scratching) must last longer than uneven motion (ADR-025).
+motion (like scratching) must last longer than uneven motion (ADR-025). Which cue
+calls a window steady is the ``selector`` setting: the window's periodicity (ADR-025,
+the alerting rule) or the local steadiness cue ``lock`` with the slow-motion share.
 
 These rules are hypotheses to be evaluated on labeled footage; they are not
 medically validated.
@@ -29,11 +31,16 @@ class ConvulsionDetector(Detector):
     name = "convulsion"
     signal_type = SignalType.CONVULSION
 
-    def __init__(self, cfg: ConvulsionConfig) -> None:
+    def __init__(self, cfg: ConvulsionConfig, step_seconds: float = 0.5) -> None:
         super().__init__(cfg.mode, cfg.threshold, cfg.onset_seconds, cfg.min_active_ratio)
         self.cfg = cfg
         self.weak_onset_seconds = cfg.steady_onset_seconds
         self.strong_min_share = cfg.uneven_min_share
+        if cfg.selector == "lock" and cfg.recent_seconds > 0:
+            self.recent_seconds = cfg.recent_seconds
+            self.recent_min_windows = max(
+                1, round(cfg.recent_min_share * cfg.recent_seconds / step_seconds)
+            )
 
     @staticmethod
     def spread(w: WindowFeatures) -> float:
@@ -42,7 +49,11 @@ class ConvulsionDetector(Detector):
 
     def strong(self, window: WindowFeatures, components: dict[str, float]) -> bool:
         """Uneven motion: both recorded seizures; scratching is steady (DETECTION §5.11)."""
-        return window.periodicity < self.cfg.steady_rhythm
+        c = self.cfg
+        if c.selector == "lock":
+            # Scratch-like: one small spot beats at one rate, or the motion is mostly slow.
+            return window.lock < c.lock_steady and window.slow_share < c.slow_share_max
+        return window.periodicity < c.steady_rhythm
 
     def score(self, w: WindowFeatures) -> tuple[float, tuple[str, ...], dict[str, float]]:
         c = self.cfg

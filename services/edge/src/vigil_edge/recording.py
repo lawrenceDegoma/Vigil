@@ -39,7 +39,14 @@ import numpy as np
 
 from vigil_edge.config import RecordingConfig
 from vigil_edge.incidents import Output
-from vigil_edge.models import Frame, Image, IncidentEvent, IncidentEventType, ShadowDetection
+from vigil_edge.models import (
+    ComparisonDetection,
+    Frame,
+    Image,
+    IncidentEvent,
+    IncidentEventType,
+    ShadowDetection,
+)
 from vigil_edge.store import ClipRecord, LocalStore
 
 log = logging.getLogger(__name__)
@@ -207,7 +214,9 @@ class ClipManager:
                 self.active.open_incidents.discard(inc.id)
                 if not self.active.open_incidents:
                     self.active.stop_at = t + self.cfg.post_event_seconds
-        elif isinstance(output, ShadowDetection) and self.cfg.record_shadow:
+        elif (isinstance(output, ShadowDetection) and self.cfg.record_shadow) or (
+            isinstance(output, ComparisonDetection) and self.cfg.record_comparison
+        ):
             if self.active is None:
                 clip = self._start(t, "shadow", self.cfg.pre_event_seconds)
                 clip.stop_at = t + SHADOW_POST_SECONDS

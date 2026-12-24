@@ -78,6 +78,9 @@ class FrameFeatures:
     # the spatial extent of rhythmic motion. None when not computed.
     cells: CellGrid | None = None
     aspect: float = 0.5625
+    # Mean grey level per small cell with the frame median removed (rows x columns), for
+    # the local steadiness cue (``WindowFeatures.lock``). None when not computed.
+    grey_cells: CellGrid | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +110,14 @@ class WindowFeatures:
     rhythmic_cells: float = 0.0  # fraction of grid cells
     rhythmic_clusters: int = 0
     rhythmic_extent: float = 0.0  # max distance between rhythmic cells, frame-widths
+    # Local steadiness (research 2026-12, proposal): how much of the oscillation of the
+    # steadiest small spot sits at one rate. One limb beating like a metronome (a scratch)
+    # is near 1 whatever else moves; uneven whole-body motion stays low. 0 if not computed.
+    lock: float = 0.0
+    lock_hz: float = 0.0  # rate of that spot
+    # Share of the flow oscillation (0.15-7 Hz) that is slower than 1 Hz: swaying,
+    # turning or a person shifting weight, rather than limb movement.
+    slow_share: float = 0.0
 
     def as_dict(self) -> dict[str, float]:
         return {f.name: float(getattr(self, f.name)) for f in fields(self)}
@@ -201,6 +212,38 @@ class HeldDetection:
     started_at: float
     strong_share: float  # share of its active windows that were strong evidence
     peak_score: float
+
+
+@dataclass(frozen=True, slots=True)
+class ComparisonDetection:
+    """A comparison rule (not the alerting one) would have alerted now. Never alerts."""
+
+    at: float
+    detector: str
+    signal_type: SignalType
+    rule: str
+    started_at: float
+    peak_score: float
+
+
+@dataclass(frozen=True, slots=True)
+class RuleComparison:
+    """What each confirmation rule would have done with one finished candidate.
+
+    Emitted when a candidate of the alerting rule ends after at least
+    ``compare_report_seconds``. Local log only: never exported, never an alert.
+    """
+
+    at: float
+    detector: str
+    signal_type: SignalType
+    started_at: float  # estimated onset of the candidate
+    lasted: float  # onset to its last active window
+    windows: int
+    active_windows: int
+    # Rule name -> seconds from the onset to the moment it would have alerted (None: never).
+    verdicts: dict[str, float | None] = field(default_factory=dict)
+    stats: dict[str, float] = field(default_factory=dict)  # medians over the active windows
 
 
 @dataclass(frozen=True, slots=True)

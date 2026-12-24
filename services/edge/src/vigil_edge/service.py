@@ -40,14 +40,22 @@ from vigil_edge.config import VigilConfig
 from vigil_edge.contracts import incident_event_message
 from vigil_edge.health import HealthMonitor
 from vigil_edge.incidents import Output
-from vigil_edge.models import HeldDetection, IncidentEvent, ShadowDetection, StateChange
-from vigil_edge.outputs import output_to_dict
+from vigil_edge.models import (
+    ComparisonDetection,
+    HeldDetection,
+    IncidentEvent,
+    RuleComparison,
+    ShadowDetection,
+    StateChange,
+)
+from vigil_edge.outputs import comparison_line, output_to_dict
 from vigil_edge.pipeline import Pipeline
 from vigil_edge.recording import ClipBackend, ClipManager, SoftwareRingBackend
 from vigil_edge.retention import GB, RetentionManager, RetentionPolicy
 from vigil_edge.sources.base import FrameSource, SourceError
 from vigil_edge.store import LocalStore, utc_iso
 from vigil_edge.sync import CloudSync, Transport, urllib_transport
+from vigil_edge.window_log import open_window_log
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +74,10 @@ class ServicePaths:
     @property
     def state_dir(self) -> Path:
         return self.data_dir / "state"
+
+    @property
+    def window_log_dir(self) -> Path:
+        return self.data_dir / "window-log"
 
     @property
     def db(self) -> Path:
@@ -123,6 +135,13 @@ class EdgeService:
         self._sleep = sleep
         self._notify = notify
         self.store = LocalStore(self.paths.db)
+        self.window_log = open_window_log(
+            self.svc.window_log,
+            self.paths.window_log_dir,
+            self.svc.window_log_max_mb,
+            self.svc.window_log_min_activity,
+            config.rule_version,
+        )
         window_stall = max(3 * config.window.step_seconds + config.window.seconds, 10.0)
         self.health = HealthMonitor(
             self.clock, self.svc.camera_stall_seconds, window_stall, config.rule_version
@@ -239,6 +258,8 @@ class EdgeService:
                     self.sync.flush()  # best effort: final events + heartbeat
                 except Exception:
                     log.exception("final cloud flush failed")
+            if self.window_log is not None:
+                self.window_log.close()
             self.store.close()
 
     def _wait(self, seconds: float) -> None:
@@ -290,6 +311,16 @@ class EdgeService:
                 if pipeline.stats.windows != windows_seen:
                     windows_seen = pipeline.stats.windows
                     self.health.window()
+                    if (
+                        self.window_log is not None
+                        and pipeline.last_window is not None
+                        and not self.health.maintenance
+                    ):
+                        try:
+                            self.window_log.write(pipeline.last_window, started)
+                        except OSError as exc:  # never stop monitoring for the log
+                            log.warning("window log stopped: %s", exc)
+                            self.window_log = None
                 self._progress = self.clock.monotonic()
                 last_t = frame.timestamp
                 for out in outputs:
@@ -297,7 +328,7 @@ class EdgeService:
                 if clips is not None:
                     clips.tick(frame.timestamp)
         finally:
-            for out in pipeline.incidents.finish(last_t):  # close incidents: stream_end
+            for out in pipeline.finish_outputs(last_t):  # close incidents: stream_end
                 self._handle(out, started, clips, last_t)
             if clips is not None:
                 clips.close(last_t)
@@ -341,6 +372,10 @@ class EdgeService:
                 100 * out.strong_share,
                 out.peak_score,
             )
+        elif isinstance(out, RuleComparison):
+            log.info("%s", comparison_line(out))  # local log only: not queued, no alert
+        elif isinstance(out, ComparisonDetection):
+            log.debug("comparison rule %s would alert now (log only)", out.rule)
         if clips is not None:
             clips.handle(out, t)
 

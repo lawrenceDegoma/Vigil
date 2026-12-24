@@ -13,6 +13,6 @@ __all__ = ["ConvulsionDetector", "Detector", "VomitingDetector", "build_detector
 def build_detectors(config: VigilConfig) -> list[Detector]:
     """Instantiate every configured detector (including ``off`` ones, for logging)."""
     return [
-        ConvulsionDetector(config.detectors.convulsion),
+        ConvulsionDetector(config.detectors.convulsion, config.window.step_seconds),
         VomitingDetector(config.detectors.vomiting),
     ]
