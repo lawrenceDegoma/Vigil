@@ -246,7 +246,7 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 - Tests: 17 unit tests (time, wording, routes), 10 Playwright tests against the local stack (roles in the UI and server-side refusals: anon, outsider, family download/keep), 4 pgTAP tests for `portal_user`, and Deno tests that texts never contain links.
 
 ### ADR-027 — Run other confirmation rules silently beside ADR-025
-**Status:** accepted by the owner (2026-12-24); not yet on the Pi (`deploy/pi/apply-rule-comparison.sh`)
+**Status:** accepted by the owner (2026-12-24); running on the Pi since 2026-12-24 11:05 PST (`deploy/pi/apply-rule-comparison.sh`)
 **Context.** All 19 deployed convulsion alerts so far were false, and 7 of them came from ADR-025 in about 11 days. A local steadiness cue (`lock`: the steadiest small spot at 2.8–5.5 Hz) recognises scratching better than whole-frame periodicity on replay. But clips exist only for alerts, so each rule looks worst on the clips it chose itself. Replay therefore cannot show which rule raises fewer false alerts.
 **Decision.**
 - ADR-025 keeps alerting, unchanged, with the same rule version (`ae6f48a3` on the Pi).

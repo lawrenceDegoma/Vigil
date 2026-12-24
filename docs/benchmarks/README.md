@@ -142,3 +142,19 @@ Deployed crop config, rules `334bf782` (ADR-022), cloud connected, heatsinks and
 - **Disk:** recordings 1.28 GB to 1.87 GB in the last 36 h (vomiting shadow clips); root filesystem 12 % used.
 - **Detection:** **6 urgent convulsion incidents in about 61 h, all assessed as false alerts** (DETECTION §5.7). This, not the hardware, blocks enabling real SMS.
 - **Not yet done:** PI_SETUP §6 fault checklist.
+
+## Run 7 (2026-12-24 19:04 UTC): silent rule comparison deployed (ADR-027, rules `ae6f48a3`)
+
+300 s camera benchmark of the staged code, run by `deploy/pi/apply-rule-comparison.sh` before it installed. Monitoring was stopped from 10:59:38 to 11:05:16 PST.
+
+| Measure | Run 7 | Gate (ADR-018) |
+|---|---|---|
+| Delivered fps / dropped | 14.97 / 0 | pass |
+| Analysis ms/frame mean / p95 (max) | 18.8 / 25.2 (72.4) | pass; under the 40 ms warning |
+| Stages: preprocess / motion / window | 1.8 / 16.1 / 0.84 ms | — |
+| Process CPU mean (p95) | 63 % (65 %) | warning (> 60 %) |
+| Temperature max / `throttled` | 60.7 °C / `0x80000` | warning |
+| Peak RSS | 168 MB | pass |
+| Test clip finish (off-thread) | 1.59 s | pass |
+
+The window stage average (0.84 ms) shows little sustained motion in view, so this run hardly exercised the new cue. In non-stop synthetic motion at low priority, frames with a window took about 100 ms (ADR-027); check fps and drops in the heartbeats after the first long motion events.
