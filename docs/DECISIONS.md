@@ -244,3 +244,14 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 - No push updates: an alert appears within about 30 s of being raised, or at once when the page is opened.
 - Screen recording cannot be prevented (DESIGN §7).
 - Tests: 17 unit tests (time, wording, routes), 10 Playwright tests against the local stack (roles in the UI and server-side refusals: anon, outsider, family download/keep), 4 pgTAP tests for `portal_user`, and Deno tests that texts never contain links.
+
+### ADR-027 — Run other confirmation rules silently beside ADR-025
+**Status:** accepted by the owner (2026-12-24); not yet on the Pi (`deploy/pi/apply-rule-comparison.sh`)
+**Context.** All 19 deployed convulsion alerts so far were false, and 7 of them came from ADR-025 in about 11 days. A local steadiness cue (`lock`: the steadiest small spot at 2.8–5.5 Hz) recognises scratching better than whole-frame periodicity on replay. But clips exist only for alerts, so each rule looks worst on the clips it chose itself. Replay therefore cannot show which rule raises fewer false alerts.
+**Decision.**
+- ADR-025 keeps alerting, unchanged, with the same rule version (`ae6f48a3` on the Pi).
+- `comparison.py` runs two other rules on the same windows, each in a private state machine in shadow mode: `lock` (15 s, or 40 s when at least half the windows look like scratching) and `fixed25` (ADR-023). One log line per candidate of 12 s or more says when each would have alerted. Nothing is exported and no text is sent.
+- A fault in the comparison or its cues switches them off until the next session and is logged once. It can never cost an alert or end a session.
+- `recording.record_comparison` and `service.window_log` exist for the trial and are off by default. `selector = "lock"` must not be used for alerting without a new ADR.
+**Cost on the Pi 3 B+** (measured 2026-12-24 at low priority beside the live service, continuous synthetic motion). The first version took 139 ms per window, against a Mac-based estimate of 11–14 ms: the Pi's apt NumPy uses the unoptimised reference BLAS. Simulated on those timings, it would have dropped 88 of 390 frames. The rewrite avoids large matrix products: 28–37 ms per window, mean 51.6 ms per frame (49.0 before the comparison), no simulated drops. It gives identical alerts and verdicts on 26 recorded clips. **Lesson:** time new per-window work on the Pi, not only on the Mac.
+**Limits.** `lock` newly alerts on tail wagging, can wait 40 s on very regular motion, and like ADR-025 misses quiet motion that stays under the activity floor. A comparison without missed events says nothing about sensitivity.
