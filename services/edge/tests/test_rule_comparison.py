@@ -113,7 +113,24 @@ def test_lock_matches_the_plain_definition(seed: int, min_energy: float) -> None
     fs = FS * (1 + 0.01 * seed)  # the measured rate is never exactly nominal
     got = LocalLock(BAND, min_energy)(x, fs)
     want = reference_lock(x, fs, min_energy)
-    assert got[0] == pytest.approx(want[0], abs=1e-9)
+    # The cue uses single precision for speed; its decision limit is 0.70.
+    assert got[0] == pytest.approx(want[0], abs=1e-6)
+    assert got[1] == pytest.approx(want[1], abs=1e-9)
+
+
+@pytest.mark.parametrize("fs", [10.0, 11.0, 12.5, 15.0, 25.0])
+@pytest.mark.parametrize("corner", [(0, 0), (ROWS - 5, COLS - 5)])
+def test_lock_matches_at_other_rates_and_picture_corners(
+    fs: float, corner: tuple[int, int]
+) -> None:
+    # 10 and 11 fps put the highest rate (Nyquist) inside the band's search range.
+    r, c = corner
+    x = cells(4, noise=1.0)
+    x[:, r : r + 5, c : c + 5] += (12 * np.sin(2 * np.pi * 4.6 * np.arange(N) / fs))[:, None, None]
+    got = LocalLock(BAND, 0.15)(x, fs)
+    want = reference_lock(x, fs, 0.15)
+    assert want[0] > 0.5
+    assert got[0] == pytest.approx(want[0], abs=1e-6)
     assert got[1] == pytest.approx(want[1], abs=1e-9)
 
 

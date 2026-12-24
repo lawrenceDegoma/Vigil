@@ -203,12 +203,11 @@ def _lock_fft_size(n: int) -> int:
     return 256 if n <= 128 else 1 << int(np.ceil(np.log2(n * 2)))
 
 
-def _box_sum(p: FloatArray, k: int) -> FloatArray:
-    """k x k box sum over the last two axes (zero border)."""
-    r = k // 2
-    pad = np.pad(p, ((0, 0), (r + 1, r), (r + 1, r)))
-    c = pad.cumsum(axis=1).cumsum(axis=2)
-    out: FloatArray = c[:, k:, k:] - c[:, :-k, k:] - c[:, k:, :-k] + c[:, :-k, :-k]
+def _box_sum(p: npt.NDArray[np.floating], k: int) -> FloatArray:
+    """k x k box sum over the first two axes (zero border), per channel."""
+    out: FloatArray = cv2.boxFilter(
+        p, cv2.CV_64F, (k, k), normalize=False, borderType=cv2.BORDER_CONSTANT
+    ).astype(np.float64, copy=False)
     return out
 
 
@@ -221,71 +220,74 @@ class LocalLock:
     ``band``. The result is the highest share among spots holding at least ``min_energy``
     of the whole picture's oscillation energy, and that spot's rate.
 
-    A cell's energy is known without its spectrum (Parseval, minus the few bins below
-    1 Hz), so full spectra are computed only around the spots that can win. This gives
-    the same value as transforming every cell (tested) at about half the cost.
+    Written for the Pi, whose apt NumPy uses the unoptimised reference BLAS: large matrix
+    products are avoided (the detrend is applied as a rank-3 correction) and the spectra
+    come from OpenCV. The first version took 139 ms per window on the Pi 3 B+, more than
+    a frame's 67 ms.
     """
 
     def __init__(self, band: tuple[float, float], min_energy: float) -> None:
         self.band = band
         self.min_energy = min_energy
-        self._plans: dict[tuple[int, int, int], tuple[FloatArray, npt.NDArray[np.complex128]]] = {}
+        self._plans: dict[int, tuple[npt.NDArray[np.float32], npt.NDArray[np.float32]]] = {}
 
-    def _plan(
-        self, n: int, n_fft: int, n_low: int
-    ) -> tuple[FloatArray, npt.NDArray[np.complex128]]:
-        key = (n, n_fft, n_low)
-        plan = self._plans.get(key)
+    def _plan(self, n: int) -> tuple[npt.NDArray[np.float32], npt.NDArray[np.float32]]:
+        """Orthonormal quadratic basis (n x 3) and Hann window for n frames."""
+        plan = self._plans.get(n)
         if plan is None:
             if len(self._plans) >= 16:  # frame counts vary by a frame or two; stay bounded
                 self._plans.clear()
             t = np.linspace(-1.0, 1.0, n)
-            design = np.stack([np.ones(n), t, t * t], axis=1)
-            # Quadratic detrend and Hann window as one n x n matrix.
-            proj = np.hanning(n)[:, None] * (np.eye(n) - design @ np.linalg.pinv(design))
-            bins = np.concatenate([np.arange(n_low), [n_fft // 2]])
-            basis = np.exp(-2j * np.pi * np.outer(bins, np.arange(n)) / n_fft)
-            plan = self._plans[key] = (proj, basis)
+            basis = np.linalg.qr(np.stack([np.ones(n), t, t * t], axis=1))[0]
+            plan = self._plans[n] = (basis.astype(np.float32), np.hanning(n).astype(np.float32))
         return plan
 
-    def __call__(self, cells: FloatArray, sample_rate: float) -> tuple[float, float]:
+    def __call__(self, cells: npt.NDArray[np.floating], sample_rate: float) -> tuple[float, float]:
         """Return (lock 0..1, rate in Hz of the locked spot)."""
         n, rows, cols = cells.shape
         if n < _LOCK_MIN_FRAMES or sample_rate <= 0:
             return 0.0, 0.0
         n_fft = _lock_fft_size(n)
+        nyquist = n_fft // 2
         freqs = np.fft.rfftfreq(n_fft, d=1.0 / sample_rate)
-        keep = freqs >= _LOCK_MIN_HZ
-        n_low = int(np.count_nonzero(~keep))
-        f = freqs[keep]
+        n_low = int(np.count_nonzero(freqs < _LOCK_MIN_HZ))
+        half_lobe = 2.0 * sample_rate / n + 1e-9
+        # Only rates that can fall inside a lobe around a peak in the band are needed.
+        first = max(n_low, int(np.searchsorted(freqs, self.band[0] - half_lobe)))
+        last = int(np.searchsorted(freqs, self.band[1] + half_lobe, side="right"))
+        f = freqs[first:last]
         idx = np.flatnonzero((f >= self.band[0]) & (f <= self.band[1]))
-        if idx.size == 0 or n_low == 0 or n_low > n_fft // 2:
+        if idx.size == 0 or n_low == 0 or n_low > nyquist:
             return 0.0, 0.0
-        proj, basis = self._plan(n, n_fft, n_low)
-        xp = proj @ cells.reshape(n, -1)
-        few = np.abs(basis @ xp) ** 2  # bins below 1 Hz, then the Nyquist bin, per cell
-        half = 0.5 * (n_fft * np.einsum("ij,ij->j", xp, xp) + few[0] + few[-1])
-        cell_total = np.maximum(half - few[:n_low].sum(axis=0), 0.0).reshape(1, rows, cols)
+        basis, hann = self._plan(n)
+        x = np.ascontiguousarray(cells.reshape(n, -1).T, dtype=np.float32)  # cells x time
+        x -= (x @ basis) @ basis.T
+        x *= hann
+        padded = np.zeros((rows * cols, n_fft), dtype=np.float32)
+        padded[:, :n] = x
+        # Packed spectrum: bin k >= 1 is (re, im) at columns 2k - 1 and 2k; Nyquist is real.
+        spec = cv2.dft(padded, flags=cv2.DFT_ROWS)
+        tail = spec[:, 2 * n_low - 1 :]
+        cell_total = np.einsum("ij,ij->i", tail, tail, dtype=np.float64).reshape(rows, cols)
         energy = float(cell_total.sum())
         if energy <= 0:
             return 0.0, 0.0
-        total = _box_sum(cell_total, _LOCK_BOX)[0]
-        eligible = total >= self.min_energy * energy
-        if not eligible.any():
+        total = _box_sum(cell_total, _LOCK_BOX)
+        rr, cc = np.nonzero(total >= self.min_energy * energy)
+        if rr.size == 0:
             return 0.0, 0.0
-        # Spectra are needed for every cell inside an eligible spot.
-        need = _box_sum(eligible[None].astype(np.float64)[:, ::-1, ::-1], _LOCK_BOX)[0]
-        needed = np.flatnonzero(need[::-1, ::-1].reshape(-1) > 0.5)
-        spec = np.fft.rfft(np.ascontiguousarray(xp[:, needed].T), n_fft, axis=1)
-        power = np.zeros((f.size, rows * cols))
-        power[:, needed] = (np.abs(spec) ** 2).T[keep]
-        spots = _box_sum(power.reshape(-1, rows, cols), _LOCK_BOX)
-        rr, cc = np.nonzero(eligible)
-        so = spots[:, rr, cc]  # rates x eligible spots
-        peak_hz = f[idx[np.argmax(so[idx], axis=0)]]
-        half_lobe = 2.0 * sample_rate / n
-        near = np.abs(f[:, None] - peak_hz[None, :]) <= half_lobe + 1e-9
-        ratio = (so * near).sum(axis=0) / np.maximum(total[rr, cc], 1e-30)
+        # Band power only where it can reach a spot that holds enough energy.
+        r = _LOCK_BOX // 2
+        r0, r1 = max(int(rr.min()) - r, 0), int(rr.max()) + r + 1
+        c0, c1 = max(int(cc.min()) - r, 0), int(cc.max()) + r + 1
+        area = spec.reshape(rows, cols, n_fft)[r0:r1, c0:c1]
+        power = np.ascontiguousarray(area[..., 2 * first - 1 : 2 * last - 1 : 2] ** 2)
+        im = area[..., 2 * first : min(2 * last, n_fft) : 2]
+        power[..., : im.shape[-1]] += im**2
+        so = _box_sum(power, _LOCK_BOX)[rr - r0, cc - c0]  # eligible spots x rates
+        peak_hz = f[idx[np.argmax(so[:, idx], axis=1)]]
+        near = np.abs(f[None, :] - peak_hz[:, None]) <= half_lobe
+        ratio = (so * near).sum(axis=1) / np.maximum(total[rr, cc], 1e-30)
         best = int(np.argmax(ratio))
         return float(min(1.0, ratio[best])), float(peak_hz[best])
 
@@ -417,7 +419,7 @@ class WindowAnalyzer:
             lock, lock_hz = 0.0, 0.0
             greys = [f.grey_cells for f in frames if f.grey_cells is not None]
             if sustained and len(greys) == len(frames):  # only such windows can become active
-                lock, lock_hz = self._lock(np.stack(greys).astype(np.float64), fs)
+                lock, lock_hz = self._lock(np.stack(greys), fs)
             return lock, lock_hz, slow_share(axis_signal, fs)
         except Exception:
             self._cues_ok = False
