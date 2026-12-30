@@ -257,7 +257,7 @@ Rules version: default `856a87d4`, deployed crop config `334bf782`.
 **Limits.** `lock` newly alerts on tail wagging, can wait 40 s on very regular motion, and like ADR-025 misses quiet motion that stays under the activity floor. A comparison without missed events says nothing about sensitivity.
 
 ### ADR-028 — Add an agreement rule to the silent comparison
-**Status:** built and tested offline (2026-12-29); not on the Pi, needs owner approval
+**Status:** accepted by the owner; logging on the Pi since 2026-12-30 00:15 PST. The trial counts from **00:28 PST**, when the camera focus was fixed (PI_SETUP, camera focus)
 **Context.** In the first 5.5 days of ADR-027 the alerting rule raised 8 false alerts. `lock` would have raised 3, which is on pace for about 15 in 28 days against its trial limit of 6. The two rules mostly fail on different motion (DETECTION §5.12).
 **Decision.** Add `selector = "both"`, log only: a window counts as scratch-like when either ADR-025 (periodic) or `lock` (locked spot or slow motion) says so. Everything else is as in `lock`, with no new threshold. Steady motion still alerts at 40 s. ADR-025 keeps alerting, `lock` and `fixed25` are unchanged, and the rule version stays the same.
 **Evidence** (exploratory; designed on these same clips). False-alarm clips alerting in most of 16 replays, of 27: ADR-025 10, `lock` 4, `both` 1. Both seizures and all their test scenes: same detections as ADR-025, never more than 2 s later. With each threshold moved ±15 %: 1–4 clips.

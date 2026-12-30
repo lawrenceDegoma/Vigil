@@ -158,3 +158,19 @@ Deployed crop config, rules `334bf782` (ADR-022), cloud connected, heatsinks and
 | Test clip finish (off-thread) | 1.59 s | pass |
 
 The window stage average (0.84 ms) shows little sustained motion in view, so this run hardly exercised the new cue. In non-stop synthetic motion at low priority, frames with a window took about 100 ms (ADR-027); check fps and drops in the heartbeats after the first long motion events.
+
+## Run 8 (2026-12-30 08:15 UTC): agreement rule added to the silent comparison (ADR-028, rules `ae6f48a3`)
+
+300 s camera benchmark of the staged code, run by `deploy/pi/apply-rule-comparison.sh` before it installed. Monitoring was stopped from 00:10:00 to 00:15:44 PST.
+
+| Measure | Run 8 | Gate (ADR-018) |
+|---|---|---|
+| Delivered fps / dropped | 14.97 / 0 | pass |
+| Analysis ms/frame mean / p95 (max) | 20.0 / 25.7 (104.6) | pass; under the 40 ms warning |
+| Stages: preprocess / motion / window | 1.9 / 17.0 / 0.90 ms | — |
+| Process CPU mean (p95) | 67 % (70 %) | warning (> 60 %) |
+| Temperature max / `throttled` | 62.8 °C / `0x80008` | warning |
+| Peak RSS | 171 MB | pass |
+| Test clip finish (off-thread) | 1.06 s | pass |
+
+The room was dark and the focus was probably wrong, so this run says little about cost during long movement.

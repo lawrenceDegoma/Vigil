@@ -51,6 +51,7 @@ The installer (idempotent; re-run after `git pull` to update):
 Then edit:
 - `/etc/vigil/vigil.env`: `VIGIL_DEVICE_ID` defaults to `pi-livingroom`. Keep it, or rename it (1–64 characters, unique per device). It's a label, not a secret.
 - `/etc/vigil/vigil.toml`: set `[subject] name`, and `[camera]` (`hflip`/`vflip` if mounted upside down; `autofocus`). Leave detection thresholds at their defaults until fixed-camera footage has been evaluated.
+- **Camera focus:** use `autofocus = "manual"` with a fixed `lens_position` for a fixed mount. `"once"` focuses only when the service starts; on 2026-12-30 it failed twice in a dark room and left the lens at about 11 cm, while every heartbeat still said healthy. The deployed value is 0.6 (about 1.7 m; estimated sharp for analysis from about 0.7 m outward). Check it with `sudo v4l2-ctl -d /dev/v4l-subdev1 -C focus_absolute` (about 464 for 0.6; higher is closer) and look at one picture.
 
 ## 4. Benchmark (the Phase 2 gate)
 Stop the service first: the camera can only be opened by one process.
