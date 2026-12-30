@@ -144,6 +144,9 @@ class WindowConfig:
         _check_range("window.low_band_hz", self.low_band_hz)
 
 
+SELECTORS = ("periodicity", "lock", "both")
+
+
 @dataclass(frozen=True)
 class ConvulsionConfig:
     """Sustained, rhythmic, in-place, whole-body motion. Experimental rule set."""
@@ -180,14 +183,15 @@ class ConvulsionConfig:
     # steadiest spot is locked (lock >= lock_steady) or the motion is mostly slow
     # (slow_share >= slow_share_max); with "lock" the short onset also opens when at
     # least recent_min_share of the windows in the last recent_seconds were active and
-    # not scratch-like (a scratch that runs into an episode). Changing this needs an ADR.
+    # not scratch-like (a scratch that runs into an episode). "both": scratch-like when
+    # either cue says so, otherwise as "lock" (ADR-028). Changing this needs an ADR.
     selector: str = "periodicity"
     lock_steady: float = 0.7
     slow_share_max: float = 0.3
     recent_seconds: float = 15.0
     recent_min_share: float = 0.5
     # Silent comparison (never alerts, never exported): the other confirmation rules
-    # ("lock", and "fixed25" = 25 s for all motion with a 1.8 Hz slow limit, ADR-023) are
+    # ("lock", "both", and "fixed25" = 25 s for all motion, 1.8 Hz slow limit, ADR-023) are
     # run on the same windows, and one log line is written for every candidate that
     # lasted compare_report_seconds, saying when each rule would have alerted.
     compare: bool = True
@@ -195,8 +199,8 @@ class ConvulsionConfig:
 
     def __post_init__(self) -> None:
         _validate_detector("convulsion", self.threshold, self.onset_seconds, self.min_active_ratio)
-        if self.selector not in ("periodicity", "lock"):
-            raise ConfigError('detectors.convulsion.selector must be "periodicity" or "lock"')
+        if self.selector not in SELECTORS:
+            raise ConfigError(f"detectors.convulsion.selector must be one of {SELECTORS}")
         if not (0.0 < self.lock_steady <= 1.0 and 0.0 < self.slow_share_max <= 1.0):
             raise ConfigError(
                 "detectors.convulsion.lock_steady and slow_share_max must be within (0, 1]"
@@ -468,7 +472,7 @@ class VigilConfig:
         relevant = {k: v for k, v in config_to_dict(self).items() if k not in ignored}
         # Settings that cannot change an alert stay out of the hash, so the same alerting
         # rules keep the same version: the comparison is log-only, and the lock cue is
-        # read by alerting only with selector = "lock".
+        # read by alerting only with selector = "lock" or "both".
         conv = relevant["detectors"]["convulsion"]
         for key in _COMPARE_ONLY:
             conv.pop(key)

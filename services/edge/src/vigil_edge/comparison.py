@@ -8,7 +8,8 @@ machine in shadow mode, so nothing here can open, change or delay an incident:
                 the rule confirms it;
 * ``lock``      short onset unless the window's steadiest spot is locked or the motion
                 is mostly slow, plus the recent-evidence rule (research 2026-12);
-* ``periodicity`` the ADR-025 selector, when the alerting rule uses ``lock`` instead;
+* ``both``      as ``lock``, but a window must also be uneven for ADR-025 (ADR-028);
+* ``periodicity`` the ADR-025 selector, when the alerting rule uses another one;
 * ``fixed25``   25 s for all motion with a 1.8 Hz slow-rhythm limit (ADR-023).
 
 For every candidate of the alerting rule that lasted ``compare_report_seconds`` one
@@ -27,7 +28,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from vigil_edge.config import ConvulsionConfig, VigilConfig
+from vigil_edge.config import SELECTORS, ConvulsionConfig, VigilConfig
 from vigil_edge.detectors.convulsion import ConvulsionDetector
 from vigil_edge.incidents import CandidateView, IncidentStateMachine
 from vigil_edge.models import (
@@ -46,10 +47,9 @@ _STAT_KEYS = ("periodicity", "dominant_hz", "lock", "lock_hz", "slow_share", "ac
 def comparison_rules(cfg: ConvulsionConfig) -> dict[str, ConvulsionConfig]:
     """Rule name -> detector settings, all in shadow mode. The alerting rule comes first."""
     shadow = replace(cfg, mode=DetectorMode.SHADOW)
-    other = "lock" if cfg.selector == "periodicity" else "periodicity"
     return {
         ALERTING: shadow,
-        other: replace(shadow, selector=other),
+        **{s: replace(shadow, selector=s) for s in SELECTORS if s != cfg.selector},
         "fixed25": replace(
             shadow,
             selector="periodicity",

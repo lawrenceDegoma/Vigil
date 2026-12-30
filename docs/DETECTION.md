@@ -234,6 +234,26 @@ The first grid (16x8, about 24 px cells) and absolute extents did not separate t
 
 **Adopted: ADR-025.** `make check-footage` (private manifest) now replays every labelled real clip and fails if either seizure is not alerted within 20 s or any false-alert clip alerts.
 
+### 5.12 Eight false alerts in the first 5.5 days of the silent comparison (2026-12-24 to 12-29)
+
+All 8 came from ADR-025 (rules `ae6f48a3`) and are marked false positives. Causes below are read from movement data only; the behaviours are **not yet confirmed by the owner**. "Would alert" is from the Pi's own log.
+
+| Alert (PST) | Movement | Would `lock` alert? | Why ADR-025 used the 15 s limit |
+|---|---|---|---|
+| 12-25 14:11 | about 1.8 Hz, no fixed spot | yes | rhythm broke up in about half the windows |
+| 12-25 20:21 | almost all slower than 1 Hz | no | slow motion counts as uneven |
+| 12-25 23:03 | strong, about 3 Hz, no fixed spot | yes | uneven by every cue |
+| 12-26 08:07 | mostly slow | no | slow motion counts as uneven |
+| 12-26 13:30 | about 4 Hz at one spot, plus other motion | no | the other motion hid the steady spot |
+| 12-29 11:25 | about 4 Hz at one fixed spot, scratch-like | no | the other motion hid the steady spot |
+| 12-29 13:48 | about 1.1 Hz, small | yes | rhythm broke up in part of the windows |
+| 12-29 20:03 | about 4 Hz at one fixed spot, scratch-like | no | the other motion hid the steady spot |
+
+- **Rate:** 1.45 a day, against 0.59 a day under the same rules in the 12 days before. The difference could be chance (about 7 %).
+- **`lock`'s three** are neither locked nor slow. Two of them are periodic, which ADR-025's own cue recognises in most windows. Requiring both cues (ADR-028) stops those two in most replays. 12-25 23:03 still alerts under every variant tried of that rule, and no cue measured here separates it from a seizure.
+- **Replay is not exact:** 20:21, 08:07 and 13:48 alerted live but mostly do not alert in replay. They sit at the edge of the limit.
+- **Unchanged gap:** seizure 2 pasted at the dog's present size on the Pi is not detected by any rule.
+
 ## 6. Known limitations and failure modes
 
 1. **Motion ≠ subject.** There is no dog or person recognition. Any sustained in-place rhythmic motion can trigger: a person exercising, a fan, a TV in view, curtains in wind, another pet. Mitigations: ROI polygon, camera placement, and later a lightweight detector if the Pi benchmark allows (ADR-006).

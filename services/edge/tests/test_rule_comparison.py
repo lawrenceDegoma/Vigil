@@ -243,6 +243,16 @@ def test_lock_selector_calls_locked_or_slow_windows_scratch_like() -> None:
     assert (got.score, got.active, got.suppressed_by) == (ref.score, ref.active, ref.suppressed_by)
 
 
+def test_both_selector_needs_the_two_cues_to_agree_that_motion_is_unsteady() -> None:
+    det = ConvulsionDetector(ConvulsionConfig(selector="both"), step_seconds=0.5)
+    assert det.recent_seconds == 15.0 and det.recent_min_windows == 15
+    base = replace(CONVULSING_WINDOW, periodicity=0.4, lock=0.3, slow_share=0.1)
+    assert det.evaluate(base).strong
+    for steady in ({"periodicity": 0.65}, {"lock": 0.7}, {"slow_share": 0.3}):
+        got = det.evaluate(replace(base, **steady))
+        assert not got.strong and got.active  # delayed, never suppressed
+
+
 def test_selector_and_comparison_settings_are_validated() -> None:
     with pytest.raises(ConfigError):
         ConvulsionConfig(selector="magic")
@@ -287,6 +297,7 @@ def test_rule_version_changes_only_when_alerting_can_change() -> None:
     assert lock.rule_version != base.rule_version
     assert with_conv(selector="lock", lock_steady=0.6).rule_version != lock.rule_version
     assert with_conv(selector="lock", compare=False).rule_version == lock.rule_version
+    assert with_conv(selector="both").rule_version not in (base.rule_version, lock.rule_version)
     assert with_conv(onset_seconds=14.0).rule_version != base.rule_version
 
 
@@ -397,7 +408,7 @@ def summaries(outs: list[ComparisonDetection | RuleComparison]) -> list[RuleComp
 
 def test_rules_are_all_shadow_copies_of_the_alerting_settings() -> None:
     rules = comparison_rules(ConvulsionConfig())
-    assert list(rules) == ["alerting", "lock", "fixed25"]
+    assert list(rules) == ["alerting", "lock", "both", "fixed25"]
     assert all(r.mode is DetectorMode.SHADOW for r in rules.values())
     assert rules["alerting"] == replace(ConvulsionConfig(), mode=DetectorMode.SHADOW)
     assert rules["lock"].selector == "lock"
@@ -406,6 +417,7 @@ def test_rules_are_all_shadow_copies_of_the_alerting_settings() -> None:
     assert list(comparison_rules(ConvulsionConfig(selector="lock"))) == [
         "alerting",
         "periodicity",
+        "both",
         "fixed25",
     ]
 
@@ -427,12 +439,21 @@ def test_periodic_but_unlocked_motion_only_the_lock_rule_would_alert() -> None:
     [line] = summaries(outs)
     assert line.verdicts["alerting"] is None and line.verdicts["fixed25"] is None
     assert line.verdicts["lock"] == pytest.approx(15.0, abs=0.6)
+    assert line.verdicts["both"] is None
 
 
 def test_uneven_but_locked_motion_only_the_alerting_rule_alerts() -> None:
     [line] = summaries(feed(comparator(), 22.0, periodicity=0.4, lock=0.9))
     assert line.verdicts["alerting"] == pytest.approx(15.0, abs=0.6)
     assert line.verdicts["lock"] is None and line.verdicts["fixed25"] is None
+    assert line.verdicts["both"] is None
+
+
+def test_agreement_rule_alerts_on_uneven_unlocked_motion_and_on_long_steady_motion() -> None:
+    [line] = summaries(feed(comparator(), 22.0, periodicity=0.4, lock=0.2))
+    assert line.verdicts["both"] == pytest.approx(15.0, abs=0.6)
+    [line] = summaries(feed(comparator(), 50.0, periodicity=0.9, lock=0.9))
+    assert line.verdicts["both"] == pytest.approx(40.0, abs=0.6)
 
 
 def test_short_candidates_are_not_reported() -> None:
@@ -485,7 +506,7 @@ def test_pipeline_reports_one_comparison_for_a_synthetic_convulsion() -> None:
     cfg = VigilConfig()
     res = run_pipeline(SyntheticSource(get_scenario("convulsion"), fps=15), cfg)
     lines = [o for o in res.outputs if isinstance(o, RuleComparison)]
-    assert len(lines) == 1 and set(lines[0].verdicts) == {"alerting", "lock", "fixed25"}
+    assert len(lines) == 1 and set(lines[0].verdicts) == {"alerting", "lock", "both", "fixed25"}
     [opened] = [e for e in res.events if e.event_type is IncidentEventType.OPENED]
     # The private copy of the alerting rule confirms when the real one does.
     assert lines[0].started_at + (lines[0].verdicts["alerting"] or 0.0) == pytest.approx(

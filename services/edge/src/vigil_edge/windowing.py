@@ -411,7 +411,7 @@ class WindowAnalyzer:
         """``lock``, its rate and ``slow_share``; zeros (not scratch-like) after a fault.
 
         ADR-025 alerting does not read these, so a fault here must never end the session.
-        With zeros, ``selector = "lock"`` would use the short onset: it errs towards alerting.
+        With zeros, the other selectors err towards the short onset, never away from an alert.
         """
         if not self._cues_ok:
             return 0.0, 0.0, 0.0
